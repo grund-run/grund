@@ -84,9 +84,10 @@ use crate::{
 /// How often a pass runs when nothing wakes it.
 pub const PASS_EVERY: Duration = Duration::from_secs(1);
 
-/// How long an IPv4-only replica's declared port that did not answer
-/// waits before it is tried again: a service may open its ports one by one,
-/// its probed port first.
+/// How long a running replica's declared port that is neither forwarded
+/// nor served on IPv6 by the replica itself waits before it is tried
+/// again: a service may open its ports one by one, and its probe may pass
+/// on a port it serves on IPv6 while another listens on IPv4 only.
 pub const FORWARD_RETRY: Duration = Duration::from_secs(5);
 
 /// Failures in a row of a replica's check before it is not ready.
@@ -634,6 +635,20 @@ impl<C: ContainerRuntime + 'static> Apps<C> {
         }
         let mut waiting = false;
         for port in missing {
+            if crate::probe::run_at(
+                IpAddr::V6(address),
+                Probe::Tcp { port },
+                Duration::from_secs(1),
+            )
+            .await
+            .is_ok()
+            {
+                self.forward_settled
+                    .entry(id.clone())
+                    .or_default()
+                    .push(port);
+                continue;
+            }
             let answers = crate::probe::connect(netns.clone(), port, Duration::from_secs(1))
                 .await
                 .is_ok();
@@ -1592,13 +1607,19 @@ impl<C: ContainerRuntime + 'static> Apps<C> {
                 }
             }
         }
-        forward.extend(
-            self.forwards
-                .keys()
-                .filter(|id| !forward.contains(id))
-                .cloned()
-                .collect::<Vec<_>>(),
-        );
+        let running: Vec<String> = wanted
+            .iter()
+            .map(|replica| replica.replica_id.clone())
+            .filter(|id| {
+                !forward.contains(id)
+                    && self.attached.contains_key(id)
+                    && !self.stopping(id)
+                    && containers.iter().any(|container| {
+                        container.id == *id && matches!(container.state, TaskState::Running { .. })
+                    })
+            })
+            .collect();
+        forward.extend(running);
         for id in forward {
             if let Some(replica) = wanted.iter().find(|r| r.replica_id == id) {
                 self.forward_ipv4(replica).await;
@@ -2476,6 +2497,59 @@ mod tests {
             open()
         );
         drop(probed);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn an_ipv4_only_port_is_forwarded_even_when_the_probe_passes_on_ipv6() {
+        let (mut apps, shared, dir) = harness("ipv4-port-probe-passes");
+        let served = std::net::TcpListener::bind((Ipv6Addr::LOCALHOST, 0)).unwrap();
+        let served_port = served.local_addr().unwrap().port();
+        let client = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let client_port = client.local_addr().unwrap().port();
+        let mut copy = replica("r1", &[]);
+        copy.ports = [client_port, served_port]
+            .into_iter()
+            .map(|port| grund_proto::grund::agent::v1::Port {
+                port: port.into(),
+                protocol: "tcp".into(),
+                ..Default::default()
+            })
+            .collect();
+        copy.check = buffa::MessageField::from(ReplicaCheck {
+            kind: Some(replica_check::Kind::Tcp(true)),
+            port: served_port.into(),
+            interval_ms: 500,
+            timeout_ms: 100,
+            ..Default::default()
+        });
+        set(&shared, vec![copy]);
+        apps.pass().await.unwrap();
+        apps.attached.insert("r1".into(), Ipv6Addr::LOCALHOST);
+        apps.netns_of
+            .insert("r1".into(), "/proc/self/ns/net".into());
+        for _ in 0..3 {
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            apps.pass().await.unwrap();
+        }
+        assert!(
+            apps.tracked["r1"].readiness.ready,
+            "the probe passes on IPv6: {:?}",
+            apps.tracked["r1"].readiness.reason
+        );
+        assert_eq!(forwarded(&apps), [client_port]);
+        assert_eq!(apps.forward_settled["r1"], [served_port]);
+        assert!(!apps.forward_retry.contains_key("r1"));
+        let _connection = tokio::net::TcpStream::connect((Ipv6Addr::LOCALHOST, client_port))
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), client.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        drop(served);
         let _ = std::fs::remove_dir_all(dir);
     }
 
