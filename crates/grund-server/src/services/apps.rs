@@ -8,7 +8,7 @@
 
 #[cfg(test)]
 #[path = "apps_credentials_tests.rs"]
-mod credential_tests;
+pub(crate) mod credential_tests;
 mod updates;
 use std::collections::HashSet;
 use std::sync::Arc;

@@ -931,12 +931,17 @@ impl Stacks {
         let mut removed = order(target)?;
         removed.reverse();
         removed.retain(|name| !prior.services.contains_key(name));
-        removed.extend(
-            op.order
-                .iter()
-                .filter(|name| prior.services.contains_key(*name))
-                .cloned(),
-        );
+        for name in order(&prior)? {
+            let service = &prior.services[&name];
+            let app = work.load_app(service.app_id).await?;
+            let drifted = !app.deleted
+                && app
+                    .current_release
+                    .is_some_and(|current| current != service.execution_release(&name, None, &app));
+            if op.order.contains(&name) || drifted {
+                removed.push(name);
+            }
+        }
         op.order = removed;
         prior.number = stack.desired_revision + 1;
         prior.rollback_of = Some(op.previous_revision);

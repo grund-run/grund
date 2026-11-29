@@ -1304,6 +1304,334 @@ mod tests {
     };
     use std::sync::Arc;
 
+    async fn make_current(work: &mut Work<'_>, app_id: Uuid, release: u32) -> anyhow::Result<()> {
+        let rollout_id = work.load_app(app_id).await?.rollout.unwrap().rollout_id;
+        let at = Utc::now();
+        work.app_decide(app_id, |_| {
+            Ok((
+                vec![
+                    AppEvent::RolloutSucceeded {
+                        rollout_id,
+                        succeeded_at: at,
+                    },
+                    AppEvent::CurrentReleaseSet {
+                        release,
+                        set_at: at,
+                    },
+                ],
+                (),
+            ))
+        })
+        .await?;
+        Ok(())
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_redeploy_restores_a_service_whose_app_does_not_run_its_recorded_release(
+        pool: sqlx::PgPool,
+    ) -> anyhow::Result<()> {
+        let registry =
+            crate::services::apps::credential_tests::registry::FakeRegistry::start().await?;
+        registry.publish("broker", "1");
+        let image = registry.image("broker", "1");
+        let state = state_with(pool, vec![registry.host.clone()]).await?;
+        let stacks = state.stacks();
+        let org = Uuid::now_v7();
+        let id = Uuid::now_v7();
+        let at = Utc::now();
+        sqlx::query("INSERT INTO grund_organisations(organisation_id,slug,kind,created_at,stream_version) VALUES($1,'drift','personal',$2,1)")
+            .bind(org).bind(at).execute(&state.pool).await?;
+        let yaml = format!(
+            "stack:\n  name: drift\n  services:\n    broker:\n      image: {image}\n      resources: {{memory: 192 MiB, cpu: 0.25}}\n"
+        );
+        let mut work = Work::begin(&state.events, Uuid::now_v7(), "test").await?;
+        work.allow_stack(id);
+        work.stack(
+            id,
+            Command::Create {
+                organisation_id: org,
+                name: "drift".into(),
+            },
+        )
+        .await?;
+        work.commit().await?;
+        let (_, mut revision, changed, _) = stacks.prepare(org, &yaml, None, None, None).await?;
+        assert_eq!(changed, ["broker"]);
+        revision.number = 1;
+        let service = revision.services.get_mut("broker").unwrap();
+        service.release.number = 1;
+        let recorded = service.release.clone();
+        let app_id = service.app_id;
+        let mut work = Work::begin(&state.events, Uuid::now_v7(), "test").await?;
+        work.allow_stack(id);
+        work.app(
+            app_id,
+            AppCommand::Create {
+                actor: Uuid::nil(),
+                organisation_id: org,
+                name: AppName::parse(&service.app_name)?,
+                settings: service.settings.clone(),
+                at,
+            },
+        )
+        .await?;
+        work.app(app_id, AppCommand::AssignStack { stack_id: id, at })
+            .await?;
+        let release = |spec: grund_config::app::spec::AppSpec| AppCommand::Release {
+            actor: Uuid::nil(),
+            spec,
+            image_digest: recorded.image_digest.clone(),
+            platforms: Vec::new(),
+            exposed_ports: None,
+            secret_versions: Vec::new(),
+            source: ReleaseSource::File,
+            external_release: None,
+            request: None,
+            rollback_of: None,
+            note: String::new(),
+            rollout_id: Uuid::now_v7(),
+            at,
+        };
+        let mut running = recorded.spec.clone();
+        running.memory_mib = 160;
+        running.cpu_millis = 100;
+        work.app(app_id, release(running)).await?;
+        make_current(&mut work, app_id, 1).await?;
+        let op = operation(Kind::Deploy, 1, 0, vec!["broker".into()], at);
+        work.stack(
+            id,
+            Command::Revise {
+                revision,
+                operation: op.clone(),
+            },
+        )
+        .await?;
+        work.stack(
+            id,
+            Command::Complete {
+                operation_id: op.id,
+                applied_revision: 1,
+                status: Status::Ready,
+                purge_after: None,
+                failure: None,
+            },
+        )
+        .await?;
+        work.commit().await?;
+        let (_, revision, changed, _) = stacks.prepare(org, &yaml, None, None, None).await?;
+        assert_eq!(
+            changed,
+            ["broker"],
+            "the app runs 160 MiB, not the revision's recorded 192 MiB"
+        );
+        assert_eq!(revision.services["broker"].release.spec, recorded.spec);
+
+        let mut work = Work::begin(&state.events, Uuid::now_v7(), "test").await?;
+        work.allow_stack(id);
+        work.app(app_id, release(recorded.spec.clone())).await?;
+        make_current(&mut work, app_id, 2).await?;
+        work.commit().await?;
+        let (_, _, changed, _) = stacks.prepare(org, &yaml, None, None, None).await?;
+        assert!(
+            changed.is_empty(),
+            "once the app runs the recorded content an unchanged file changes nothing: {changed:?}"
+        );
+        Ok(())
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn compensation_restores_a_service_whose_app_drifted_from_the_prior_revision(
+        pool: sqlx::PgPool,
+    ) -> anyhow::Result<()> {
+        let state = state(pool).await?;
+        let bundle = bundle(&state, true).await?;
+        let at = Utc::now();
+        sqlx::query("UPDATE grund_machines SET minted_by='account:test' WHERE machine_id=$1")
+            .bind(bundle.machine)
+            .execute(&state.pool)
+            .await?;
+        sqlx::query("INSERT INTO grund_machine_presence(machine_id,last_seen_at,capabilities) VALUES($1,$2,$3)")
+            .bind(bundle.machine).bind(at).bind(Json(serde_json::json!({
+                "apps": true, "stack_services": true, "resources_allocatable": true,
+                "volumes": true, "arch": "x86_64", "memory_mib": 4096, "cpu_millis": 4000
+            }))).execute(&state.pool).await?;
+        sqlx::query("INSERT INTO grund_replica_status(replica_id,machine_id,state,ready,ready_since,ever_ready,observed_at) \
+            SELECT replica_id,machine_id,'running',true,$2,true,$3 FROM grund_replicas WHERE machine_id=$1")
+            .bind(bundle.machine).bind(at - Duration::minutes(1)).bind(at)
+            .execute(&state.pool).await?;
+        let mut work = Work::begin(&state.events, Uuid::now_v7(), "test").await?;
+        work.allow_stack(bundle.id);
+        for id in [bundle.producer, bundle.consumer] {
+            let app = work.load_app(id).await?;
+            let rollout_id = app.rollout.unwrap().rollout_id;
+            work.app_decide(id, |_| {
+                Ok((
+                    vec![
+                        AppEvent::RolloutSucceeded {
+                            rollout_id,
+                            succeeded_at: at,
+                        },
+                        AppEvent::CurrentReleaseSet {
+                            release: 1,
+                            set_at: at,
+                        },
+                    ],
+                    (),
+                ))
+            })
+            .await?;
+        }
+        work.stack(
+            bundle.id,
+            Command::Complete {
+                operation_id: bundle.former.id,
+                applied_revision: 1,
+                status: Status::Ready,
+                purge_after: None,
+                failure: None,
+            },
+        )
+        .await?;
+        let mut revision = work.load_stack(bundle.id).await?.revisions[&1].clone();
+        revision.number = 2;
+        let service = revision.services.get_mut("consumer").unwrap();
+        service.exclusive = false;
+        service.settings.auto_rollback = false;
+        service.settings.rollout.min_ready_seconds = 0;
+        service.release.number = 2;
+        service
+            .release
+            .spec
+            .env
+            .push(grund_config::app::spec::EnvVar {
+                name: "UPDATE".into(),
+                value: "new".into(),
+            });
+        work.commit().await?;
+        let mut work = Work::begin(&state.events, Uuid::now_v7(), "test").await?;
+        work.allow_stack(bundle.id);
+        let mut drifted = work.load_app(bundle.producer).await?.releases[0].clone();
+        drifted.spec.env.push(grund_config::app::spec::EnvVar {
+            name: "ROLLED".into(),
+            value: "forward".into(),
+        });
+        work.app(
+            bundle.producer,
+            AppCommand::Release {
+                actor: Uuid::nil(),
+                spec: drifted.spec,
+                image_digest: drifted.image_digest,
+                platforms: Vec::new(),
+                exposed_ports: None,
+                secret_versions: Vec::new(),
+                source: ReleaseSource::File,
+                external_release: None,
+                request: None,
+                rollback_of: None,
+                note: String::new(),
+                rollout_id: Uuid::now_v7(),
+                at,
+            },
+        )
+        .await?;
+        let rollout_id = work
+            .load_app(bundle.producer)
+            .await?
+            .rollout
+            .unwrap()
+            .rollout_id;
+        work.app_decide(bundle.producer, |_| {
+            Ok((
+                vec![
+                    AppEvent::RolloutSucceeded {
+                        rollout_id,
+                        succeeded_at: at,
+                    },
+                    AppEvent::CurrentReleaseSet {
+                        release: 2,
+                        set_at: at,
+                    },
+                ],
+                (),
+            ))
+        })
+        .await?;
+        let mut op = operation(Kind::Deploy, 2, 1, vec!["consumer".into()], at);
+        op.deadline = at - Duration::seconds(1);
+        work.stack(
+            bundle.id,
+            Command::Revise {
+                revision,
+                operation: op,
+            },
+        )
+        .await?;
+        work.commit().await?;
+        state.stacks().reconcile_one(bundle.org, bundle.id).await?;
+        let compensating = store::get(&state.pool, bundle.org, bundle.id)
+            .await?
+            .unwrap()
+            .state
+            .0;
+        let op = compensating.operation.as_ref().unwrap();
+        assert!(op.compensating);
+        assert_eq!(op.order, ["producer"]);
+        assert_eq!(op.releases["producer"], 3);
+        assert!(!op.releases.contains_key("consumer"));
+        assert_eq!(
+            compensating.revisions[&op.target_revision].services["producer"]
+                .release
+                .number,
+            3
+        );
+        let stacks = state.stacks();
+        for _ in 0..8 {
+            stacks.reconcile_one(bundle.org, bundle.id).await?;
+            state
+                .apps()
+                .reconcile_app(bundle.producer, bundle.org)
+                .await?;
+            sqlx::query("INSERT INTO grund_replica_status(replica_id,machine_id,state,ready,ready_since,ever_ready,observed_at) \
+                SELECT replica_id,machine_id,'running',true,$2,true,clock_timestamp() FROM grund_replicas WHERE machine_id=$1 \
+                ON CONFLICT (replica_id) DO UPDATE SET state='running',ready=true,ready_since=$2,observed_at=clock_timestamp()")
+                .bind(bundle.machine).bind(at - Duration::minutes(1))
+                .execute(&state.pool).await?;
+            let member = store::member(&state.pool, bundle.org, bundle.producer)
+                .await?
+                .unwrap();
+            let mut connection = state.pool.acquire().await?;
+            for replica in apps::app_replicas(&state.pool, bundle.producer).await? {
+                if replica.state == "draining"
+                    && let Some(operation) = member.operation_id
+                {
+                    apps::record_stack_receipt(
+                        &mut connection,
+                        bundle.org,
+                        bundle.machine,
+                        replica.replica_id,
+                        member.required_generation,
+                        operation,
+                    )
+                    .await?;
+                }
+            }
+        }
+        let restored = store::get(&state.pool, bundle.org, bundle.id)
+            .await?
+            .unwrap()
+            .state
+            .0;
+        assert!(
+            restored.operation.is_none(),
+            "the rollback never completed: {:?}",
+            restored.operation
+        );
+        assert_eq!(restored.applied_revision, 3);
+        let producer = apps::app(&state.pool, bundle.producer).await?.unwrap();
+        assert_eq!(producer.current_release, Some(3));
+        Ok(())
+    }
+
     #[sqlx::test(migrations = false)]
     async fn compensation_keeps_the_previous_singleton_and_drains_its_crash_looping_successor(
         pool: sqlx::PgPool,
@@ -1834,10 +2162,18 @@ mod tests {
     }
 
     async fn state(pool: sqlx::PgPool) -> anyhow::Result<State> {
+        state_with(pool, Vec::new()).await
+    }
+
+    async fn state_with(
+        pool: sqlx::PgPool,
+        insecure_registries: Vec<String>,
+    ) -> anyhow::Result<State> {
         grund_store::migrate(&pool).await?;
         let mut config =
             TestConfig::try_parse_from(["test", "--database-url", "postgres://unused/test"])?
                 .config;
+        config.insecure_registries = insecure_registries;
         config.license_key = None;
         config.license_key_file = None;
         let secret = Arc::new(crate::secrets::SecretKey::generate());

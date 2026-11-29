@@ -4,7 +4,7 @@ use serde_json::Value;
 
 #[allow(dead_code)]
 #[path = "../../../grund/tests/accepttest/fixtures/registry.rs"]
-mod registry;
+pub(crate) mod registry;
 
 fn random_hex(bytes: usize) -> String {
     let mut value = vec![0; bytes];

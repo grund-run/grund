@@ -497,6 +497,11 @@ impl Stacks {
                             .iter()
                             .find(|target| target.service == *name)
                 });
+            let unchanged_template = unchanged_template
+                && match current {
+                    Some(current) => self.runs(current).await?,
+                    None => false,
+                };
             if let Some(current) = current
                 && (selected.is_some_and(|s| s != name) || unchanged_template)
             {
@@ -671,6 +676,7 @@ impl Stacks {
                 && prior.settings == candidate.settings
                 && prior.depends_on == candidate.depends_on
                 && prior.exclusive == candidate.exclusive
+                && self.runs(prior).await?
             {
                 *candidate = prior.clone();
                 changed.retain(|changed| changed != &name);
@@ -1065,6 +1071,26 @@ impl Stacks {
             .execute(&mut **work.sql())
             .await?;
         Ok(())
+    }
+
+    async fn runs(&self, service: &Service) -> Result<bool, Error> {
+        let mut connection = self.state.pool.acquire().await?;
+        let Some(app) = apps::app(&mut *connection, service.app_id).await? else {
+            return Ok(false);
+        };
+        if app.deleted_at.is_some() {
+            return Ok(false);
+        }
+        let Some(current) = app.current_release else {
+            return Ok(true);
+        };
+        Ok(apps::release(&mut *connection, service.app_id, current)
+            .await?
+            .is_some_and(|release| {
+                release.spec.0 == service.release.spec
+                    && release.image_digest == service.release.image_digest
+                    && release.secret_versions.0 == service.release.secret_versions
+            }))
     }
 
     async fn choose_machine(
