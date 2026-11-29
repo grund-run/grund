@@ -165,8 +165,16 @@ pub fn remove(dir: &Path, id: &str) -> io::Result<()> {
 }
 
 /// Moves the calling thread into the namespace at `path`. For a thread
-/// that ends afterwards: it never moves back.
+/// that ends afterwards: it never moves back. Entering the namespace the
+/// thread is already in changes nothing and needs no privilege.
 pub fn enter(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
     let file = std::fs::File::open(path)?;
+    let target = file.metadata()?;
+    if let Ok(own) = std::fs::metadata("/proc/thread-self/ns/net")
+        && (own.dev(), own.ino()) == (target.dev(), target.ino())
+    {
+        return Ok(());
+    }
     check(unsafe { libc::setns(file.as_raw_fd(), libc::CLONE_NEWNET) })
 }
