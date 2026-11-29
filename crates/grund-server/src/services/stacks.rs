@@ -144,6 +144,7 @@ struct Placement {
 }
 
 const INSUFFICIENT_CAPACITY: &str = "insufficient_capacity";
+const RELEASE_NOT_RUNNING: &str = "release_not_running";
 
 impl Placement {
     fn insufficient(&self) -> Option<Error> {

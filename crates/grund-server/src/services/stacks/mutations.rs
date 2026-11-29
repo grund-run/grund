@@ -1439,6 +1439,100 @@ mod tests {
         Ok(())
     }
 
+    async fn drift(work: &mut Work<'_>, app_id: Uuid, at: DateTime<Utc>) -> anyhow::Result<()> {
+        let mut drifted = work.load_app(app_id).await?.releases[0].clone();
+        drifted.spec.env.push(grund_config::app::spec::EnvVar {
+            name: "ROLLED".into(),
+            value: "forward".into(),
+        });
+        work.app(
+            app_id,
+            AppCommand::Release {
+                actor: Uuid::nil(),
+                spec: drifted.spec,
+                image_digest: drifted.image_digest,
+                platforms: Vec::new(),
+                exposed_ports: None,
+                secret_versions: Vec::new(),
+                source: ReleaseSource::File,
+                external_release: None,
+                request: None,
+                rollback_of: None,
+                note: String::new(),
+                rollout_id: Uuid::now_v7(),
+                at,
+            },
+        )
+        .await?;
+        let latest = work
+            .load_app(app_id)
+            .await?
+            .latest_release()
+            .unwrap()
+            .number;
+        make_current(work, app_id, latest).await
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_deploy_fails_at_once_instead_of_awaiting_a_release_no_turn_will_roll_out(
+        pool: sqlx::PgPool,
+    ) -> anyhow::Result<()> {
+        let state = state(pool).await?;
+        let bundle = bundle(&state, true).await?;
+        let at = Utc::now();
+        let mut work = Work::begin(&state.events, Uuid::now_v7(), "test").await?;
+        work.allow_stack(bundle.id);
+        for id in [bundle.producer, bundle.consumer] {
+            make_current(&mut work, id, 1).await?;
+        }
+        work.stack(
+            bundle.id,
+            Command::Complete {
+                operation_id: bundle.former.id,
+                applied_revision: 1,
+                status: Status::Ready,
+                purge_after: None,
+                failure: None,
+            },
+        )
+        .await?;
+        drift(&mut work, bundle.producer, at).await?;
+        let mut revision = work.load_stack(bundle.id).await?.revisions[&1].clone();
+        revision.number = 2;
+        let consumer = revision.services.get_mut("consumer").unwrap();
+        consumer.release.number = 2;
+        consumer
+            .release
+            .spec
+            .env
+            .push(grund_config::app::spec::EnvVar {
+                name: "UPDATE".into(),
+                value: "new".into(),
+            });
+        work.stack(
+            bundle.id,
+            Command::Revise {
+                revision,
+                operation: operation(Kind::Deploy, 2, 1, vec!["consumer".into()], at),
+            },
+        )
+        .await?;
+        work.commit().await?;
+        state.stacks().reconcile_one(bundle.org, bundle.id).await?;
+        let stack = store::get(&state.pool, bundle.org, bundle.id)
+            .await?
+            .unwrap()
+            .state
+            .0;
+        assert_eq!(stack.status, Status::RollingBack);
+        assert_eq!(stack.failure.as_deref(), Some("release_not_running"));
+        let op = stack.operation.unwrap();
+        assert_eq!(op.failure.as_deref(), Some("release_not_running"));
+        assert!(op.compensating && op.kind == Kind::Rollback);
+        assert_eq!(op.order, ["producer"]);
+        Ok(())
+    }
+
     #[sqlx::test(migrations = false)]
     async fn compensation_restores_a_service_whose_app_drifted_from_the_prior_revision(
         pool: sqlx::PgPool,
@@ -1507,55 +1601,7 @@ mod tests {
                 name: "UPDATE".into(),
                 value: "new".into(),
             });
-        work.commit().await?;
-        let mut work = Work::begin(&state.events, Uuid::now_v7(), "test").await?;
-        work.allow_stack(bundle.id);
-        let mut drifted = work.load_app(bundle.producer).await?.releases[0].clone();
-        drifted.spec.env.push(grund_config::app::spec::EnvVar {
-            name: "ROLLED".into(),
-            value: "forward".into(),
-        });
-        work.app(
-            bundle.producer,
-            AppCommand::Release {
-                actor: Uuid::nil(),
-                spec: drifted.spec,
-                image_digest: drifted.image_digest,
-                platforms: Vec::new(),
-                exposed_ports: None,
-                secret_versions: Vec::new(),
-                source: ReleaseSource::File,
-                external_release: None,
-                request: None,
-                rollback_of: None,
-                note: String::new(),
-                rollout_id: Uuid::now_v7(),
-                at,
-            },
-        )
-        .await?;
-        let rollout_id = work
-            .load_app(bundle.producer)
-            .await?
-            .rollout
-            .unwrap()
-            .rollout_id;
-        work.app_decide(bundle.producer, |_| {
-            Ok((
-                vec![
-                    AppEvent::RolloutSucceeded {
-                        rollout_id,
-                        succeeded_at: at,
-                    },
-                    AppEvent::CurrentReleaseSet {
-                        release: 2,
-                        set_at: at,
-                    },
-                ],
-                (),
-            ))
-        })
-        .await?;
+        drift(&mut work, bundle.producer, at).await?;
         let mut op = operation(Kind::Deploy, 2, 1, vec!["consumer".into()], at);
         op.deadline = at - Duration::seconds(1);
         work.stack(

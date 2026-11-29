@@ -140,6 +140,29 @@ impl Stacks {
                 .await?;
             return self.finish_turn(work, org, id, stack.machine_id).await;
         }
+        if let Some(name) = self.unreachable_release(&mut work, &revision, &op).await? {
+            tracing::warn!(
+                stack = %id,
+                service = %name,
+                "a stack operation awaits a release of a service it will not roll out; failing it"
+            );
+            self.fail_turn(&mut work, &stack, id, op, RELEASE_NOT_RUNNING, now)
+                .await?;
+            let failed = work.load_stack(id).await?;
+            if let Some(operation) = failed.operation.clone() {
+                work.stack(
+                    id,
+                    Command::Advance {
+                        operation,
+                        status: failed.status,
+                        machine_id: failed.machine_id,
+                        failure: Some(RELEASE_NOT_RUNNING.into()),
+                    },
+                )
+                .await?;
+            }
+            return self.finish_turn(work, org, id, stack.machine_id).await;
+        }
         if let Some(name) = op.order.get(op.cursor).cloned()
             && !revision.services.contains_key(&name)
         {
@@ -683,6 +706,28 @@ impl Stacks {
             }
         }
         Ok(true)
+    }
+
+    async fn unreachable_release(
+        &self,
+        work: &mut Work<'_>,
+        revision: &Revision,
+        op: &Operation,
+    ) -> Result<Option<String>, Error> {
+        for (name, service) in &revision.services {
+            if op.order.contains(name) {
+                continue;
+            }
+            let number = self.effective_release(work, op, name, service).await?;
+            let app = work.load_app(service.app_id).await?;
+            if !app.deleted
+                && app.rollout.is_none()
+                && app.current_release.is_some_and(|current| current != number)
+            {
+                return Ok(Some(name.clone()));
+            }
+        }
+        Ok(None)
     }
 
     async fn effective_release(
