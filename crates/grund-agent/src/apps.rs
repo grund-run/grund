@@ -84,6 +84,11 @@ use crate::{
 /// How often a pass runs when nothing wakes it.
 pub const PASS_EVERY: Duration = Duration::from_secs(1);
 
+/// How long an IPv4-only replica's declared port that did not answer
+/// waits before it is tried again: a service may open its ports one by one,
+/// its probed port first.
+pub const FORWARD_RETRY: Duration = Duration::from_secs(5);
+
 /// Failures in a row of a replica's check before it is not ready.
 pub const FAILURES_BEFORE_UNREADY: u32 = 3;
 
@@ -503,6 +508,8 @@ pub struct Apps<C> {
     attached: HashMap<String, Ipv6Addr>,
     netns_of: HashMap<String, PathBuf>,
     forwards: HashMap<String, Vec<crate::forward::Forward>>,
+    forward_settled: HashMap<String, Vec<u16>>,
+    forward_retry: HashMap<String, Instant>,
 }
 
 impl<C: ContainerRuntime + 'static> Apps<C> {
@@ -540,6 +547,8 @@ impl<C: ContainerRuntime + 'static> Apps<C> {
             attached: HashMap::new(),
             netns_of: HashMap::new(),
             forwards: HashMap::new(),
+            forward_settled: HashMap::new(),
+            forward_retry: HashMap::new(),
         }
     }
 
@@ -608,16 +617,28 @@ impl<C: ContainerRuntime + 'static> Apps<C> {
         }
         ports.sort();
         ports.dedup();
-        let have: Vec<u16> = self
+        let mut have: Vec<u16> = self
             .forwards
             .get(&id)
             .map(|f| f.iter().map(|f| f.port).collect())
             .unwrap_or_default();
-        for port in ports.into_iter().filter(|p| !have.contains(p)) {
+        have.extend(self.forward_settled.get(&id).into_iter().flatten());
+        let missing: Vec<u16> = ports.into_iter().filter(|p| !have.contains(p)).collect();
+        if missing.is_empty() {
+            self.forward_retry.remove(&id);
+            return;
+        }
+        let now = Instant::now();
+        if self.forward_retry.get(&id).is_some_and(|at| now < *at) {
+            return;
+        }
+        let mut waiting = false;
+        for port in missing {
             let answers = crate::probe::connect(netns.clone(), port, Duration::from_secs(1))
                 .await
                 .is_ok();
             if !answers {
+                waiting = true;
                 continue;
             }
             match crate::forward::start(netns.clone(), address, port).await {
@@ -625,11 +646,22 @@ impl<C: ContainerRuntime + 'static> Apps<C> {
                     tracing::info!(replica = %id, %address, port, "the replica listens on IPv4 only; forwarding its address to 127.0.0.1 inside its namespace");
                     self.forwards.entry(id.clone()).or_default().push(forward);
                 }
-                Err(crate::forward::NotForwarded::Taken) => {}
+                Err(crate::forward::NotForwarded::Taken) => {
+                    self.forward_settled
+                        .entry(id.clone())
+                        .or_default()
+                        .push(port);
+                }
                 Err(crate::forward::NotForwarded::Failed(error)) => {
+                    waiting = true;
                     tracing::warn!(replica = %id, port, %error, "could not forward an IPv4-only replica's port");
                 }
             }
+        }
+        if waiting {
+            self.forward_retry.insert(id, now + FORWARD_RETRY);
+        } else {
+            self.forward_retry.remove(&id);
         }
     }
 
@@ -638,6 +670,8 @@ impl<C: ContainerRuntime + 'static> Apps<C> {
             stop.network.lock().expect("stop network lock").take();
         }
         self.forwards.remove(id);
+        self.forward_settled.remove(id);
+        self.forward_retry.remove(id);
         self.netns_of.remove(id);
         if let Some(address) = self.attached.remove(id)
             && let Some(mesh) = self.network.as_ref().and_then(|access| access.mesh.get())
@@ -1558,6 +1592,13 @@ impl<C: ContainerRuntime + 'static> Apps<C> {
                 }
             }
         }
+        forward.extend(
+            self.forwards
+                .keys()
+                .filter(|id| !forward.contains(id))
+                .cloned()
+                .collect::<Vec<_>>(),
+        );
         for id in forward {
             if let Some(replica) = wanted.iter().find(|r| r.replica_id == id) {
                 self.forward_ipv4(replica).await;
@@ -2350,6 +2391,92 @@ mod tests {
             }),
             ..Default::default()
         }
+    }
+
+    fn forwarded(apps: &Apps<SimulatedContainers>) -> Vec<u16> {
+        let mut ports: Vec<u16> = apps
+            .forwards
+            .get("r1")
+            .into_iter()
+            .flatten()
+            .map(|forward| forward.port)
+            .collect();
+        ports.sort();
+        ports
+    }
+
+    #[tokio::test]
+    async fn a_declared_port_that_starts_listening_after_the_probed_one_is_forwarded_later() {
+        let (mut apps, shared, dir) = harness("late-ipv4-port");
+        let probed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let probed_port = probed.local_addr().unwrap().port();
+        let late_port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let mut both = [probed_port, late_port];
+        both.sort();
+        let mut copy = replica("r1", &[]);
+        copy.ports = [probed_port, late_port]
+            .into_iter()
+            .map(|port| grund_proto::grund::agent::v1::Port {
+                port: port.into(),
+                protocol: "tcp".into(),
+                ..Default::default()
+            })
+            .collect();
+        copy.check = buffa::MessageField::from(ReplicaCheck {
+            kind: Some(replica_check::Kind::Tcp(true)),
+            port: probed_port.into(),
+            interval_ms: 500,
+            timeout_ms: 100,
+            ..Default::default()
+        });
+        set(&shared, vec![copy.clone()]);
+        apps.pass().await.unwrap();
+        apps.attached.insert("r1".into(), Ipv6Addr::LOCALHOST);
+        apps.netns_of
+            .insert("r1".into(), "/proc/self/ns/net".into());
+        apps.forward_ipv4(&copy).await;
+        assert_eq!(forwarded(&apps), [probed_port]);
+        assert!(apps.forward_retry.contains_key("r1"));
+
+        let late = tokio::net::TcpListener::bind(("127.0.0.1", late_port))
+            .await
+            .unwrap();
+        apps.pass().await.unwrap();
+        assert_eq!(
+            forwarded(&apps),
+            [probed_port],
+            "retries wait FORWARD_RETRY"
+        );
+        apps.forward_retry
+            .insert("r1".into(), Instant::now() - Duration::from_millis(1));
+        apps.pass().await.unwrap();
+        assert_eq!(forwarded(&apps), both);
+        assert!(!apps.forward_retry.contains_key("r1"));
+        let _client = tokio::net::TcpStream::connect((Ipv6Addr::LOCALHOST, late_port))
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), late.accept())
+            .await
+            .unwrap()
+            .unwrap();
+
+        let open = || std::fs::read_dir("/proc/self/fd").unwrap().count();
+        let before = open();
+        for _ in 0..50 {
+            apps.forward_ipv4(&copy).await;
+        }
+        assert_eq!(forwarded(&apps), both);
+        assert!(
+            open() <= before + 8,
+            "{before} open before, {} after",
+            open()
+        );
+        drop(probed);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     fn harness(name: &str) -> (Apps<SimulatedContainers>, Arc<Shared>, PathBuf) {
