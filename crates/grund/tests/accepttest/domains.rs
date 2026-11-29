@@ -222,13 +222,23 @@ async fn two_public_stack_services_keep_their_bound_domains_after_a_rerelease() 
             placement.rollback().await?;
             pool.close().await;
         }
-        let answer = domain_call(
-            when,
-            then,
-            "BindDomain",
-            json!({"organisation": org, "name": name, "app": app}),
-        )
-        .await?;
+        let started = Instant::now();
+        let answer = loop {
+            let answer = domain_call(
+                when,
+                then,
+                "BindDomain",
+                json!({"organisation": org, "name": name, "app": app}),
+            )
+            .await?;
+            if refused_with(&answer, 409, "placement_changed").is_ok()
+                && started.elapsed() < Duration::from_secs(30)
+            {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                continue;
+            }
+            break answer;
+        };
         anyhow::ensure!(answer.0 == 200, "bind stack member: {}", answer.1);
     }
     for (image, key) in [(&first_image, "publish"), (&updated_image, "rerelease")] {
