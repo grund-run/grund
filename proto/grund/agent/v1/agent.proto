@@ -303,6 +303,11 @@ message MachineUsage {
   google.protobuf.Timestamp sampled_at = 6;
   // Embedded build revision, or "unknown" for builds without revision metadata.
   string agent_revision = 7;
+  // Descriptors the agent process holds open, from /proc/self/fd; absent
+  // when they cannot be counted, as when none is left to count them with.
+  optional uint64 agent_open_files = 8;
+  // The agent process's soft RLIMIT_NOFILE; absent when unlimited.
+  optional uint64 agent_open_files_limit = 9;
 }
 
 message HeartbeatResponse {

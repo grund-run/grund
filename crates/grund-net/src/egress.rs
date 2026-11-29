@@ -279,18 +279,28 @@ impl Userspace {
         if let Some(mut listener) = listener {
             let flows = counts.clone();
             tasks.push(tokio::spawn(async move {
-                while let Some((stream, replica, destination)) = listener.next().await {
-                    let flow = (replica, destination);
-                    let host = hosts.lock().expect("TCP hosts lock").remove(&flow);
-                    if let Some(host) = host {
-                        let flows = flows.clone();
-                        let finished = finished_tx.clone();
-                        tokio::spawn(async move {
-                            carry_tcp(stream, host, flows).await;
-                            let _ = finished.send(flow).await;
-                        });
+                let mut carried = tokio::task::JoinSet::new();
+                loop {
+                    tokio::select! {
+                        next = listener.next() => {
+                            let Some((stream, replica, destination)) = next else {
+                                break;
+                            };
+                            let flow = (replica, destination);
+                            let host = hosts.lock().expect("TCP hosts lock").remove(&flow);
+                            if let Some(host) = host {
+                                let flows = flows.clone();
+                                let finished = finished_tx.clone();
+                                carried.spawn(async move {
+                                    carry_tcp(stream, host, flows).await;
+                                    let _ = finished.send(flow).await;
+                                });
+                            }
+                        }
+                        Some(_) = carried.join_next(), if !carried.is_empty() => {}
                     }
                 }
+                while carried.join_next().await.is_some() {}
             }));
         }
         if let Some(udp) = udp {
@@ -309,27 +319,37 @@ impl Userspace {
                     (SocketAddr, SocketAddr),
                     mpsc::Sender<Vec<u8>>,
                 > = Default::default();
-                while let Some((payload, replica, destination)) = datagrams.next().await {
-                    open.retain(|_, flow| !flow.is_closed());
-                    if let Some(flow) = open.get(&(replica, destination)) {
-                        let _ = flow.try_send(payload);
-                        continue;
+                let mut carried = tokio::task::JoinSet::new();
+                loop {
+                    tokio::select! {
+                        next = datagrams.next() => {
+                            let Some((payload, replica, destination)) = next else {
+                                break;
+                            };
+                            open.retain(|_, flow| !flow.is_closed());
+                            if let Some(flow) = open.get(&(replica, destination)) {
+                                let _ = flow.try_send(payload);
+                                continue;
+                            }
+                            if !allowed(destination.ip()) {
+                                flows.refused.fetch_add(1, Relaxed);
+                                continue;
+                            }
+                            let (flow_tx, flow_rx) = mpsc::channel(QUEUE);
+                            let _ = flow_tx.try_send(payload);
+                            open.insert((replica, destination), flow_tx);
+                            carried.spawn(carry_udp(
+                                flow_rx,
+                                replica,
+                                destination,
+                                reply_tx.clone(),
+                                flows.clone(),
+                            ));
+                        }
+                        Some(_) = carried.join_next(), if !carried.is_empty() => {}
                     }
-                    if !allowed(destination.ip()) {
-                        flows.refused.fetch_add(1, Relaxed);
-                        continue;
-                    }
-                    let (flow_tx, flow_rx) = mpsc::channel(QUEUE);
-                    let _ = flow_tx.try_send(payload);
-                    open.insert((replica, destination), flow_tx);
-                    tokio::spawn(carry_udp(
-                        flow_rx,
-                        replica,
-                        destination,
-                        reply_tx.clone(),
-                        flows.clone(),
-                    ));
                 }
+                while carried.join_next().await.is_some() {}
             }));
         }
         Self {
@@ -418,6 +438,15 @@ mod tests {
     use super::*;
 
     fn syn(destination: SocketAddr, source_port: u16) -> Vec<u8> {
+        segment(destination, source_port, 1, None)
+    }
+
+    fn segment(
+        destination: SocketAddr,
+        source_port: u16,
+        sequence: u32,
+        acknowledge: Option<u32>,
+    ) -> Vec<u8> {
         use netstack_smoltcp::smoltcp::wire::{
             IpAddress, IpProtocol, Ipv4Packet, TcpPacket, TcpSeqNumber,
         };
@@ -438,15 +467,107 @@ mod tests {
         let mut tcp = TcpPacket::new_unchecked(&mut bytes[20..]);
         tcp.set_src_port(source_port);
         tcp.set_dst_port(destination.port());
-        tcp.set_seq_number(TcpSeqNumber(1));
+        tcp.set_seq_number(TcpSeqNumber(sequence as i32));
         tcp.set_header_len(20);
-        tcp.set_syn(true);
+        match acknowledge {
+            None => tcp.set_syn(true),
+            Some(number) => {
+                tcp.set_ack(true);
+                tcp.set_ack_number(TcpSeqNumber(number as i32));
+            }
+        }
         tcp.set_window_len(65535);
         tcp.fill_checksum(
             &IpAddress::Ipv4(source_ip),
             &IpAddress::Ipv4(destination_ip),
         );
         bytes
+    }
+
+    fn open_sockets(tuples: &[(u16, u16)]) -> usize {
+        let open: HashSet<String> = std::fs::read_dir("/proc/self/fd")
+            .unwrap()
+            .filter_map(|entry| std::fs::read_link(entry.ok()?.path()).ok())
+            .map(|link| link.to_string_lossy().into_owned())
+            .collect();
+        let port =
+            |field: &str| u16::from_str_radix(field.rsplit(':').next().unwrap(), 16).unwrap();
+        std::fs::read_to_string("/proc/self/net/tcp")
+            .unwrap()
+            .lines()
+            .skip(1)
+            .filter(|line| {
+                let fields: Vec<&str> = line.split_whitespace().collect();
+                tuples.contains(&(port(fields[1]), port(fields[2])))
+                    && open.contains(&format!("socket:[{}]", fields[9]))
+            })
+            .count()
+    }
+
+    #[tokio::test]
+    async fn stopping_a_replicas_stack_closes_the_host_sockets_of_its_open_flows() {
+        use std::os::fd::OwnedFd;
+
+        use netstack_smoltcp::smoltcp::wire::{Ipv4Packet, TcpPacket};
+        let route = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+        route.connect("192.0.2.1:9").unwrap();
+        let local_ip = route.local_addr().unwrap().ip();
+        let upstream = tokio::net::TcpListener::bind((local_ip, 0)).await.unwrap();
+        let upstream_address = upstream.local_addr().unwrap();
+        let (ours, theirs) = std::os::unix::net::UnixDatagram::pair().unwrap();
+        theirs.set_nonblocking(true).unwrap();
+        let replica = tokio::net::UnixDatagram::from_std(theirs).unwrap();
+        let tun = Arc::new(Tun::from_file(OwnedFd::from(ours).into()).unwrap());
+        let egress = Userspace::start(tun);
+        let mut served = Vec::new();
+        let mut hosts = Vec::new();
+        for port in 41000..41008 {
+            egress.send(&syn(upstream_address, port));
+            let (upstream_side, host) =
+                tokio::time::timeout(Duration::from_secs(2), upstream.accept())
+                    .await
+                    .unwrap()
+                    .unwrap();
+            let sequence = loop {
+                let mut reply = [0u8; 2048];
+                let n = tokio::time::timeout(Duration::from_secs(2), replica.recv(&mut reply))
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let ip = Ipv4Packet::new_checked(&reply[..n]).unwrap();
+                let tcp = TcpPacket::new_checked(ip.payload()).unwrap();
+                if tcp.syn() && tcp.ack() && tcp.dst_port() == port {
+                    break tcp.seq_number().0 as u32;
+                }
+            };
+            egress.send(&segment(
+                upstream_address,
+                port,
+                2,
+                Some(sequence.wrapping_add(1)),
+            ));
+            hosts.push((host.port(), upstream_address.port()));
+            served.push(upstream_side);
+        }
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while egress.counters().tcp_flows < 8 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(open_sockets(&hosts), 8);
+        drop(egress);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while open_sockets(&hosts) > 0 && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(
+            open_sockets(&hosts),
+            0,
+            "host sockets outlived the replica's stack"
+        );
+        assert_eq!(served.len(), 8);
     }
 
     #[tokio::test]

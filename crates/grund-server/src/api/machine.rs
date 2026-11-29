@@ -324,6 +324,8 @@ fn usage(value: &serde_json::Value) -> agent::MachineUsage {
         disk_used_bytes: value["disk_used_bytes"].as_u64(),
         disk_total_bytes: value["disk_total_bytes"].as_u64(),
         uptime_seconds: value["uptime_seconds"].as_u64(),
+        agent_open_files: value["agent_open_files"].as_u64(),
+        agent_open_files_limit: value["agent_open_files_limit"].as_u64(),
         sampled_at: value["sampled_at"]
             .as_str()
             .and_then(|value| DateTime::parse_from_rfc3339(value).ok())

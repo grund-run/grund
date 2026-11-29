@@ -102,6 +102,16 @@ impl Tun {
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn from_file(file: File) -> io::Result<Self> {
+        set_nonblocking(file.as_raw_fd())?;
+        Ok(Self {
+            fd: AsyncFd::new(file)?,
+            name: "test".into(),
+            ifindex: 0,
+        })
+    }
+
     /// Gives the device another address, `address/prefix_len`: the stub
     /// resolver's `::53` beside the machine's `::1`. A TUN device has no
     /// neighbour discovery, so the address is usable at once, with no

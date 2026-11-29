@@ -25,7 +25,12 @@ use tokio::task::JoinHandle;
 /// take.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// One forwarded port of one replica; dropping it stops listening.
+/// How long the forward waits after a refused accept, such as one the
+/// process's descriptor limit refused, before it accepts again.
+pub const ACCEPT_RETRY: Duration = Duration::from_millis(100);
+
+/// One forwarded port of one replica; dropping it stops listening and
+/// closes every connection it relays, both sides.
 #[derive(Debug)]
 pub struct Forward {
     pub port: u16,
@@ -72,17 +77,104 @@ pub async fn start(netns: PathBuf, address: Ipv6Addr, port: u16) -> Result<Forwa
     })?;
     let listener = tokio::net::TcpListener::from_std(listener)
         .map_err(|e| NotForwarded::Failed(e.to_string()))?;
-    let task = tokio::spawn(async move {
-        while let Ok((mut client, _)) = listener.accept().await {
-            let netns = netns.clone();
-            tokio::spawn(async move {
-                let Ok(mut app) = crate::probe::connect(netns, port, CONNECT_TIMEOUT).await else {
-                    return;
-                };
-                let _ = client.set_nodelay(true);
-                let _ = tokio::io::copy_bidirectional(&mut client, &mut app).await;
-            });
-        }
-    });
+    let task = tokio::spawn(relay(listener, move || {
+        crate::probe::connect(netns.clone(), port, CONNECT_TIMEOUT)
+    }));
     Ok(Forward { port, task })
+}
+
+async fn relay<C, F>(listener: tokio::net::TcpListener, connect: C)
+where
+    C: Fn() -> F,
+    F: Future<Output = std::io::Result<tokio::net::TcpStream>> + Send + 'static,
+{
+    let mut relays = tokio::task::JoinSet::new();
+    loop {
+        tokio::select! {
+            accepted = listener.accept() => {
+                let Ok((mut client, _)) = accepted else {
+                    tokio::time::sleep(ACCEPT_RETRY).await;
+                    continue;
+                };
+                let app = connect();
+                relays.spawn(async move {
+                    let Ok(mut app) = app.await else {
+                        return;
+                    };
+                    let _ = client.set_nodelay(true);
+                    let _ = tokio::io::copy_bidirectional(&mut client, &mut app).await;
+                });
+            }
+            Some(_) = relays.join_next(), if !relays.is_empty() => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    use super::*;
+
+    fn open_sockets(tuples: &[(u16, u16)]) -> usize {
+        let open: HashSet<String> = std::fs::read_dir("/proc/self/fd")
+            .unwrap()
+            .filter_map(|entry| std::fs::read_link(entry.ok()?.path()).ok())
+            .map(|link| link.to_string_lossy().into_owned())
+            .collect();
+        let port =
+            |field: &str| u16::from_str_radix(field.rsplit(':').next().unwrap(), 16).unwrap();
+        std::fs::read_to_string("/proc/self/net/tcp")
+            .unwrap()
+            .lines()
+            .skip(1)
+            .filter(|line| {
+                let fields: Vec<&str> = line.split_whitespace().collect();
+                tuples.contains(&(port(fields[1]), port(fields[2])))
+                    && open.contains(&format!("socket:[{}]", fields[9]))
+            })
+            .count()
+    }
+
+    #[tokio::test]
+    async fn dropping_a_forward_closes_the_connections_it_relays_even_when_peers_stay_open() {
+        let app = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let app_address = app.local_addr().unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let forward_address = listener.local_addr().unwrap();
+        let forward = Forward {
+            port: forward_address.port(),
+            task: tokio::spawn(relay(listener, move || {
+                tokio::net::TcpStream::connect(app_address)
+            })),
+        };
+        let mut peers = Vec::new();
+        let mut relayed = Vec::new();
+        for _ in 0..32 {
+            let mut client = tokio::net::TcpStream::connect(forward_address)
+                .await
+                .unwrap();
+            client.write_all(b"x").await.unwrap();
+            let (mut served, relay_side) = app.accept().await.unwrap();
+            let mut byte = [0; 1];
+            served.read_exact(&mut byte).await.unwrap();
+            relayed.push((forward_address.port(), client.local_addr().unwrap().port()));
+            relayed.push((relay_side.port(), app_address.port()));
+            peers.push((client, served));
+        }
+        assert_eq!(open_sockets(&relayed), relayed.len());
+        drop(forward);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while open_sockets(&relayed) > 0 && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(
+            open_sockets(&relayed),
+            0,
+            "relayed sockets outlived the forward"
+        );
+        assert_eq!(peers.len(), 32);
+    }
 }

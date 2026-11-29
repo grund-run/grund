@@ -38,6 +38,8 @@ impl Sampler {
             disk_total_bytes: disk.map(|(total, _)| total),
             uptime_seconds,
             agent_revision: env!("GRUND_BUILD_REVISION").chars().take(64).collect(),
+            agent_open_files: crate::descriptors::open(),
+            agent_open_files_limit: crate::descriptors::limit().soft,
             ..Default::default()
         };
         let now = chrono::Utc::now();

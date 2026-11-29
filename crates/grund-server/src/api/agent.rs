@@ -118,6 +118,12 @@ impl AgentService for AgentApi {
                     if let Some(value) = usage.uptime_seconds {
                         snapshot.insert("uptime_seconds".into(), value.into());
                     }
+                    if let Some(value) = usage.agent_open_files {
+                        snapshot.insert("agent_open_files".into(), value.into());
+                    }
+                    if let Some(value) = usage.agent_open_files_limit {
+                        snapshot.insert("agent_open_files_limit".into(), value.into());
+                    }
                     if let Some(sampled_at) = usage.sampled_at.as_option().and_then(|timestamp| {
                         let nanos = u32::try_from(timestamp.nanos)
                             .ok()

@@ -51,7 +51,11 @@
 #      and DelegateSubgroup=agent, so each VM gets a cgroup with CPU and
 #      memory limits and the agent still restarts (cgroup v2 lets no process
 #      sit beside child cgroups that have controllers, so systemd must start
-#      the agent in its own leaf).
+#      the agent in its own leaf). LimitNOFILE=1048576, as grund's containerd
+#      gets: the agent relays its replicas' IPv4 egress flows and forwarded
+#      connections through descriptors of its own, so systemd's default soft
+#      limit of 1024 runs out. Rerunning this on an installed device sets it
+#      in the existing unit, reloads systemd and restarts the agent.
 #
 # What it changes beyond those files: VMs get grund's bridge grundbr0, its
 # nftables table `inet grund` and IPv4 forwarding when the agent first runs
@@ -66,6 +70,7 @@ RESTIC_VERSION=0.18.1
 # https://github.com/restic/restic/releases/download/v0.18.1/SHA256SUMS
 RESTIC_BZ2_SHA256=680838f19d67151adba227e1570cdd8af12c19cf1735783ed1ba928bc41f363d
 PACKAGES=https://git.kjuulh.io/api/packages/grund/generic/grund
+AGENT_NOFILE=1048576
 
 url="" code="" name="" vms=1 from_instance= binary= prepare_only= assets=
 while [ $# -gt 0 ]; do
@@ -519,6 +524,7 @@ ExecStart=$runtime_binary agent $runtime_arguments
 Restart=always
 RestartSec=5
 KillMode=process
+LimitNOFILE=$AGENT_NOFILE
 $delegate
 
 [Install]
@@ -528,6 +534,8 @@ if [ -f "$work/previous.service" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in
       ExecStart=*) printf 'ExecStart=%s agent %s\n' "$runtime_binary" "$runtime_arguments" ;;
+      "[Service]") printf '[Service]\nLimitNOFILE=%s\n' "$AGENT_NOFILE" ;;
+      LimitNOFILE=*) ;;
       "ConditionPathExists=$agent_data/machine.json")
         printf 'ConditionPathExists=|%s/machine.json\nConditionPathExists=|%s/local-bootstrap.json\n' "$agent_data" "$agent_data" ;;
       *) printf '%s\n' "$line" ;;

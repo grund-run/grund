@@ -513,6 +513,20 @@ pub async fn run<R: VmRuntime, C: ContainerRuntime + 'static>(
     containers: C,
 ) -> anyhow::Result<()> {
     grund_crypto::install_default();
+    match crate::descriptors::raise() {
+        Ok(limit) => tracing::info!(
+            soft = ?limit.soft,
+            hard = ?limit.hard,
+            open = ?crate::descriptors::open(),
+            "open-file limit"
+        ),
+        Err((limit, error)) => tracing::warn!(
+            soft = ?limit.soft,
+            hard = ?limit.hard,
+            %error,
+            "could not raise the open-file limit to its hard limit"
+        ),
+    }
     let registered = join::read_record(&args.data_dir)?
         .context("this machine is not registered; run grund server install for a local instance, or grund join <instance> --code <code>")?;
     crate::volume::consume_carry(&containers.volume_data_dir(), &registered.machine_id).await?;

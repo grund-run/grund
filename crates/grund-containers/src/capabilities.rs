@@ -32,6 +32,9 @@ pub struct HostFacts {
     /// `/proc/meminfo`.
     pub meminfo: String,
     pub cpus: usize,
+    /// Why one of the files above could not be read, when it exists and
+    /// still could not: then its field says nothing about the machine.
+    pub unreadable: Option<String>,
 }
 
 impl HostFacts {
@@ -40,17 +43,39 @@ impl HostFacts {
         let release = kernel_release();
         let overlay_module = !release.is_empty()
             && Path::new(&format!("/lib/modules/{release}/kernel/fs/overlayfs")).is_dir();
+        let mut unreadable = None;
         Self {
             euid: unsafe { libc::geteuid() },
             arch: std::env::consts::ARCH.into(),
             cgroup2: fs_magic(Path::new("/sys/fs/cgroup")) == Some(CGROUP2_MAGIC),
-            controllers: std::fs::read_to_string("/sys/fs/cgroup/cgroup.controllers")
-                .unwrap_or_default(),
-            filesystems: std::fs::read_to_string("/proc/filesystems").unwrap_or_default(),
+            controllers: read("/sys/fs/cgroup/cgroup.controllers", &mut unreadable),
+            filesystems: read("/proc/filesystems", &mut unreadable),
             overlay_module,
-            meminfo: std::fs::read_to_string("/proc/meminfo").unwrap_or_default(),
+            meminfo: read("/proc/meminfo", &mut unreadable),
             cpus: std::thread::available_parallelism().map_or(1, |n| n.get()),
+            unreadable,
         }
+    }
+}
+
+fn read(path: &str, unreadable: &mut Option<String>) -> String {
+    std::fs::read_to_string(path).unwrap_or_else(|error| {
+        if error.kind() != std::io::ErrorKind::NotFound && unreadable.is_none() {
+            *unreadable = Some(why_unreadable(path, &error));
+        }
+        String::new()
+    })
+}
+
+fn why_unreadable(path: &str, error: &std::io::Error) -> String {
+    match error.raw_os_error() {
+        Some(libc::EMFILE) => {
+            format!("the agent has no file descriptors left (cannot read {path}: {error})")
+        }
+        Some(libc::ENFILE) => {
+            format!("the system has no file descriptors left (cannot read {path}: {error})")
+        }
+        _ => format!("cannot read {path}: {error}"),
     }
 }
 
@@ -106,6 +131,8 @@ pub fn assess(facts: &HostFacts) -> AppsCapabilities {
         format!("containers run on x86_64 and aarch64, not {}", facts.arch)
     } else if facts.euid != 0 {
         "the agent does not run as root".to_string()
+    } else if let Some(unreadable) = &facts.unreadable {
+        unreadable.clone()
     } else if !facts.cgroup2 {
         "/sys/fs/cgroup is not cgroup v2".to_string()
     } else if !controllers.contains(&"memory") || !controllers.contains(&"cpu") {
@@ -141,7 +168,37 @@ mod tests {
             overlay_module: false,
             meminfo: "MemTotal:        2014412 kB\nMemFree:          1201212 kB\n".into(),
             cpus: 2,
+            unreadable: None,
         }
+    }
+
+    #[test]
+    fn running_out_of_descriptors_is_the_reason_not_a_missing_controller() {
+        let mut facts = capable();
+        facts.controllers = String::new();
+        facts.unreadable = Some(why_unreadable(
+            "/sys/fs/cgroup/cgroup.controllers",
+            &std::io::Error::from_raw_os_error(libc::EMFILE),
+        ));
+        let caps = assess(&facts);
+        assert!(!caps.apps);
+        assert!(
+            caps.reason.starts_with(
+                "the agent has no file descriptors left (cannot read /sys/fs/cgroup/cgroup.controllers: "
+            ),
+            "{}",
+            caps.reason
+        );
+        assert!(caps.reason.chars().count() <= 200, "{}", caps.reason);
+    }
+
+    #[test]
+    fn a_file_that_does_not_exist_is_an_absent_feature_not_an_unreadable_one() {
+        let mut unreadable = None;
+        assert_eq!(read("/proc/grund-no-such-file", &mut unreadable), "");
+        assert_eq!(unreadable, None);
+        assert_eq!(read("/proc/self", &mut unreadable), "");
+        assert!(unreadable.unwrap().starts_with("cannot read /proc/self: "));
     }
 
     #[test]

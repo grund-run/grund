@@ -162,6 +162,22 @@
       "additionalProperties": false,
       "description": "One bounded host sample. Missing numeric fields mean unknown, not zero.",
       "properties": {
+        "agentOpenFiles": {
+          "description": "Descriptors the agent process holds open, from /proc/self/fd; absent when they cannot be counted, as when none is left to count them with.",
+          "pattern": "^-?[0-9]+$",
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "agentOpenFilesLimit": {
+          "description": "The agent process's soft RLIMIT_NOFILE; absent when unlimited.",
+          "pattern": "^-?[0-9]+$",
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
         "agentRevision": {
           "description": "Embedded build revision, or \"unknown\" for builds without revision metadata.",
           "type": "string"

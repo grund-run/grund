@@ -11,6 +11,7 @@ pub mod agent;
 pub mod apps;
 pub mod backups;
 pub mod capture;
+pub mod descriptors;
 pub mod doctor;
 pub mod forward;
 pub mod gate;

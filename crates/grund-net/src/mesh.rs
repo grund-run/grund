@@ -445,7 +445,11 @@ impl Mesh {
             filter: crate::filter::Filter::default(),
             reader: std::sync::OnceLock::new(),
         });
-        let reader = tokio::spawn(self.clone().carry_replica(replica.clone()));
+        let reader = tokio::spawn(self.clone().carry_replica(
+            address,
+            replica.tun.clone(),
+            Arc::downgrade(&replica),
+        ));
         let _ = replica.reader.set(reader.abort_handle());
         self.inner
             .replicas
@@ -455,8 +459,10 @@ impl Mesh {
         tracing::info!(%address, "mesh: replica attached");
     }
 
-    /// Stops carrying the replica at `address`. Its device goes with its
-    /// container's namespace.
+    /// Stops carrying the replica at `address` and closes this process's
+    /// descriptor for its device. The descriptor holds the container's
+    /// namespace, so the device goes with the namespace only once it is
+    /// closed.
     pub fn detach_replica(&self, address: Ipv6Addr) {
         if self
             .inner
@@ -587,16 +593,24 @@ impl Mesh {
             .cloned()
     }
 
-    async fn carry_replica(self, replica: Arc<LocalReplica>) {
+    async fn carry_replica(
+        self,
+        address: Ipv6Addr,
+        tun: Arc<Tun>,
+        replica: std::sync::Weak<LocalReplica>,
+    ) {
         let c = &self.inner.counters;
         let mut buf = vec![0u8; 65536];
         loop {
-            let n = match replica.tun.read(&mut buf).await {
+            let n = match tun.read(&mut buf).await {
                 Ok(n) => n,
                 Err(e) => {
-                    tracing::warn!(address = %replica.address, error = %e, "mesh: reading a replica's device failed");
+                    tracing::warn!(%address, error = %e, "mesh: reading a replica's device failed");
                     return;
                 }
+            };
+            let Some(replica) = replica.upgrade() else {
+                return;
             };
             let packet = &buf[..n];
             let Some(&first) = packet.first() else {
@@ -1434,6 +1448,59 @@ mod tests {
     fn a_relayed_peer_is_probed_after_5_10_20_and_40_s_then_every_minute() {
         let waits: Vec<u64> = (0..7).map(|n| probe_backoff(n).as_secs()).collect();
         assert_eq!(waits, [5, 10, 20, 40, 60, 60, 60]);
+    }
+
+    fn open_descriptors() -> Vec<String> {
+        std::fs::read_dir("/proc/self/fd")
+            .unwrap()
+            .filter_map(|entry| std::fs::read_link(entry.ok()?.path()).ok())
+            .map(|link| link.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn detaching_or_replacing_a_replica_closes_its_device() {
+        use std::os::fd::{AsRawFd, OwnedFd};
+        let own = iroh::SecretKey::from_bytes(&[7; 32]).public();
+        let mesh = Mesh::new(
+            own,
+            MeshConfig {
+                tun_name: "unused".into(),
+                relays: Vec::new(),
+                local_project: false,
+            },
+        );
+        let mut peers = Vec::new();
+        let mut devices = Vec::new();
+        for n in 0..64u16 {
+            let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+            devices.push(
+                std::fs::read_link(format!("/proc/self/fd/{}", ours.as_raw_fd()))
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+            peers.push(theirs);
+            let tun = Tun::from_file(OwnedFd::from(ours).into()).unwrap();
+            let address = Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, n / 2 + 1);
+            mesh.attach_replica(address, tun, |tun| {
+                Box::new(crate::egress::Userspace::start(tun))
+            });
+            tokio::task::yield_now().await;
+            if n % 2 == 1 {
+                mesh.detach_replica(address);
+            }
+        }
+        let still_open = || {
+            let open = open_descriptors();
+            devices.iter().filter(|d| open.contains(d)).count()
+        };
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        while still_open() > 0 && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert_eq!(still_open(), 0, "replica devices outlived their replicas");
+        assert_eq!(peers.len(), 64);
     }
 
     #[test]
