@@ -117,6 +117,10 @@ message Preview {
   string waiting = 9;
   // Current service names absent from the proposed complete bundle; their data is retained.
   repeated string removed_services = 10;
+  // Declared hosts this deploy binds: new, or moved to another public service.
+  repeated string added_hosts = 11;
+  // Hosts the current revision declared and the file no longer does; they are unbound.
+  repeated string removed_hosts = 12;
 }
 
 // A write-only initial value in the service's backing app secret store.

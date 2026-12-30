@@ -164,6 +164,8 @@ fn preview(view: Preview) -> proto::Preview {
             .unwrap_or_default(),
         waiting: view.waiting.unwrap_or_default(),
         removed_services: view.removed_services,
+        added_hosts: view.hosts.added,
+        removed_hosts: view.hosts.removed,
         ..Default::default()
     }
 }

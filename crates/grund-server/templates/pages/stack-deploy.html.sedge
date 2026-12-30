@@ -26,6 +26,12 @@ props crate::web::stacks::DeployPage<'_> { slug, manages, csrf, form, preview, e
       {if !plan.removed_services.is_empty() {
         <Para>Services to remove: {plan.removed_services.join(", ")}. Their retained data remains recoverable until retention expires.</Para>
       }}
+      {if !plan.hosts.added.is_empty() {
+        <Para>Hosts to bind: {plan.hosts.added.join(", ")}.</Para>
+      }}
+      {if !plan.hosts.removed.is_empty() {
+        <Para>Hosts to unbind: {plan.hosts.removed.join(", ")}.</Para>
+      }}
     </Panel>
     {if plan.services.iter().any(|service| !service.volume_intents.is_empty()) {
       <Panel id="stack-preview-storage" title="Requested storage">

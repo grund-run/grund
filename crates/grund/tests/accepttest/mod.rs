@@ -33,6 +33,8 @@ mod sessions;
 mod setup;
 mod signup;
 mod social;
+mod stack_host_steps;
+mod stack_hosts;
 mod stack_lifecycle;
 mod stack_pages;
 mod stack_templates;
