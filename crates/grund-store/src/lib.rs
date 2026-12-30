@@ -17,6 +17,7 @@ pub mod billing_epochs;
 pub mod certificates;
 pub mod device_logins;
 pub mod doctor;
+pub mod domain_claims;
 pub mod domain_setup;
 pub mod domains;
 pub mod entry;

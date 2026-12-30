@@ -11,6 +11,7 @@ pub mod agent_updates;
 pub mod app;
 pub mod custom_domain;
 pub mod doctor;
+pub mod domain_coverage;
 pub mod machine;
 
 pub mod organisation;
