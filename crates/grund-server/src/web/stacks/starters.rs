@@ -25,6 +25,7 @@ pub(super) fn yaml(key: &str, schema_url: &str) -> Option<String> {
             PublicTarget {
                 service: "web".into(),
                 port: templates::find("whoami")?.publishable?.into(),
+                hosts: Vec::new(),
             },
             [("web".into(), template_service("whoami"))]
                 .into_iter()
@@ -80,6 +81,7 @@ pub(super) fn yaml(key: &str, schema_url: &str) -> Option<String> {
                 PublicTarget {
                     service: "web".into(),
                     port: nginx.publishable?.into(),
+                    hosts: Vec::new(),
                 },
                 [
                     (
@@ -104,6 +106,7 @@ pub(super) fn yaml(key: &str, schema_url: &str) -> Option<String> {
             PublicTarget {
                 service: "proxy".into(),
                 port: "http".into(),
+                hosts: Vec::new(),
             },
             [
                 ("web".into(), template_service("whoami")),
