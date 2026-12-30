@@ -1,6 +1,7 @@
 //! Whole-bundle admission and durable, ordered app coordination.
 
 mod capacity;
+pub mod hosts;
 mod mutations;
 mod worker;
 pub use worker::Worker;
@@ -133,6 +134,8 @@ pub struct Preview {
     pub selected_machine: Option<Uuid>,
     pub waiting: Option<String>,
     pub removed_services: Vec<String>,
+    #[serde(default)]
+    pub hosts: hosts::HostChanges,
 }
 
 struct Placement {
@@ -793,7 +796,9 @@ impl Stacks {
         if let Some(error) = placement.insufficient() {
             return Err(error);
         }
+        let hosts = self.host_changes(org, &definition, old.as_ref()).await?;
         Ok(Preview {
+            hosts,
             name: definition.name,
             expected_version: old.as_ref().map_or(0, |r| r.stream_version),
             removed_services: old

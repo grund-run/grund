@@ -748,6 +748,7 @@ impl Stacks {
             )
             .await
             .map_err(anyhow::Error::from)?;
+        self.hosts(&mut work, actor, id, &definition).await?;
         let response = self.pending(&mut work, org, id).await?;
         self.receipt(&mut work, org, "deploy", request_key, &digest, &response)
             .await?;

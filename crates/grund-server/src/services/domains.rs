@@ -422,7 +422,7 @@ fn app_hostname(label: &str, parent: &str) -> Result<DomainName, DomainsError> {
 }
 
 impl Domains {
-    fn reserved(&self, name: &DomainName) -> Option<String> {
+    pub(crate) fn reserved(&self, name: &DomainName) -> Option<String> {
         let config = &self.state.config;
         let mut parents: Vec<String> = Vec::new();
         parents.extend(config.entry.app_domain.clone());
@@ -490,7 +490,7 @@ impl Domains {
             .ok_or(DomainsError::NotFound)
     }
 
-    async fn lock_binding(
+    pub(crate) async fn lock_binding(
         &self,
         work: &mut Work<'_>,
         initial: &DomainRow,
@@ -506,7 +506,7 @@ impl Domains {
             .ok_or(DomainsError::NotFound)
     }
 
-    async fn lock_apps(
+    pub(crate) async fn lock_apps(
         &self,
         work: &mut Work<'_>,
         app_ids: &mut [Uuid],
@@ -520,7 +520,7 @@ impl Domains {
         Ok(())
     }
 
-    async fn held_elsewhere(
+    pub(crate) async fn held_elsewhere(
         &self,
         connection: &mut PgConnection,
         organisation_id: Uuid,
@@ -1304,7 +1304,7 @@ impl Domains {
         Ok(())
     }
 
-    async fn publish_apps(
+    pub(crate) async fn publish_apps(
         &self,
         connection: &mut PgConnection,
         apps: &[Uuid],
