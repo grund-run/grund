@@ -16,9 +16,9 @@ use crate::{
     services::{
         accounts::{
             AccountsState, FieldErrors, LoginOutcome, OwnerSignupOutcome, ResetOutcome,
-            ResetRequestOutcome, SignupForm, SignupOutcome,
+            ResetRequestOutcome, SignupForm,
         },
-        organisations::{Home, OrganisationsState},
+        organisations::OrganisationsState,
         sessions::{Session, SessionsState},
     },
     state::State,
@@ -189,14 +189,6 @@ pub struct LoginPage<'a> {
     pub return_to: &'a str,
     pub providers: &'a [crate::extension::LoginProvider],
     pub signup_enabled: bool,
-}
-
-pub struct SignupPage<'a> {
-    pub csrf: &'a str,
-    pub username: &'a str,
-    pub email: &'a str,
-    pub errors: &'a FieldErrors,
-    pub error: &'a str,
 }
 
 pub struct SignupOwnerPage<'a> {
@@ -721,124 +713,6 @@ pub async fn logout(
     Ok(response)
 }
 
-pub async fn signup_form(AxumState(state): AxumState<State>, browser: Browser) -> PageResult {
-    if browser.session.is_some() {
-        return Ok(redirect("/"));
-    }
-    if !state.config.signup_enabled {
-        return signup_closed(&state, &browser);
-    }
-    match crate::services::organisations::plan_home(&state).await? {
-        Home::Closed => return signup_closed(&state, &browser),
-        Home::Unclaimed => return no_owner(&state, &browser),
-        Home::Personal(_) | Home::NewInstance(_) => {}
-    }
-    signup_page(
-        &state,
-        &browser,
-        StatusCode::OK,
-        &SignupForm::default(),
-        &FieldErrors::default(),
-        "",
-    )
-}
-
-fn signup_closed(state: &State, browser: &Browser) -> PageResult {
-    message(
-        state,
-        browser,
-        StatusCode::FORBIDDEN,
-        "Sign-up is closed",
-        "This grund is invite-only. Ask its admin to invite your address, then open the link in the mail.",
-        Some(("/login", "Sign in")),
-    )
-}
-
-fn no_owner(state: &State, browser: &Browser) -> PageResult {
-    message(
-        state,
-        browser,
-        StatusCode::FORBIDDEN,
-        "This grund has no owner yet",
-        "Its first account is created with a one-time link made on the machine grund runs on. There, run: docker compose exec grund /grund setup-link",
-        Some(("/login", "Sign in")),
-    )
-}
-
-fn signup_page(
-    _state: &State,
-    browser: &Browser,
-    status: StatusCode,
-    form: &SignupForm,
-    errors: &FieldErrors,
-    error: &str,
-) -> PageResult {
-    let csrf = browser.csrf_token();
-    render_typed(
-        browser,
-        status,
-        crate::templates::compiled::pages::signup::render(&SignupPage {
-            csrf: &csrf,
-            username: &form.username,
-            email: &form.email,
-            errors,
-            error,
-        }),
-    )
-}
-
-#[derive(Deserialize)]
-pub struct SignupFields {
-    #[serde(default)]
-    csrf: String,
-    #[serde(default)]
-    username: String,
-    #[serde(default)]
-    email: String,
-    #[serde(default)]
-    password: String,
-}
-
-pub async fn signup(
-    AxumState(state): AxumState<State>,
-    browser: Browser,
-    Form(fields): Form<SignupFields>,
-) -> PageResult {
-    if !browser.form_is_genuine(&fields.csrf) {
-        return forged(&state, &browser);
-    }
-    let form = SignupForm {
-        username: fields.username,
-        email: fields.email,
-        password: fields.password,
-    };
-    match state
-        .accounts()
-        .sign_up(form.clone(), &browser.meta())
-        .await?
-    {
-        SignupOutcome::Sent { .. } => Ok(redirect("/signup/sent")),
-        SignupOutcome::Invalid(errors) => signup_page(
-            &state,
-            &browser,
-            StatusCode::UNPROCESSABLE_ENTITY,
-            &form,
-            &errors,
-            "",
-        ),
-        SignupOutcome::Closed => signup_closed(&state, &browser),
-        SignupOutcome::NoOwner => no_owner(&state, &browser),
-        SignupOutcome::RateLimited => signup_page(
-            &state,
-            &browser,
-            StatusCode::TOO_MANY_REQUESTS,
-            &form,
-            &FieldErrors::default(),
-            "Too many requests from your network. Try again later.",
-        ),
-    }
-}
-
 /// `/signup/owner?token=`: the owner's setup link (grund-docs design/auth.md
 /// §5). Opening it uses nothing.
 pub async fn owner_form(
@@ -939,17 +813,6 @@ pub async fn owner_signup(
         ),
         OwnerSignupOutcome::Expired => owner_link_expired(&state, &browser),
     }
-}
-
-pub async fn signup_sent(AxumState(state): AxumState<State>, browser: Browser) -> PageResult {
-    message(
-        &state,
-        &browser,
-        StatusCode::OK,
-        "Check your inbox",
-        "We sent a link to the address you entered. Open it to confirm your email, then sign in. It works for 24 hours.",
-        Some(("/login", "Sign in")),
-    )
 }
 
 #[derive(Deserialize, Default)]

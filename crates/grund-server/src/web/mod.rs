@@ -36,6 +36,9 @@ pub mod registries;
 pub mod resources;
 pub mod secret_forms;
 pub mod secrets;
+pub mod signup;
+pub mod signup_answers;
+pub mod signup_form;
 pub mod stacks;
 pub mod time;
 pub mod tokens;
@@ -116,8 +119,8 @@ pub fn router(state: State) -> Router {
         .route("/", get(orgs::landing))
         .route("/login", get(pages::login_form).post(pages::login))
         .route("/logout", post(pages::logout))
-        .route("/signup", get(pages::signup_form).post(pages::signup))
-        .route("/signup/sent", get(pages::signup_sent))
+        .route("/signup", get(signup::signup_form).post(signup::signup))
+        .route("/signup/sent", get(signup_answers::signup_sent))
         .route(
             crate::setup_link::PATH,
             get(pages::owner_form).post(pages::owner_signup),

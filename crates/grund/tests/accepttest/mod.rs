@@ -44,6 +44,7 @@ mod runs;
 mod sessions;
 mod setup;
 mod signup;
+mod signup_bots;
 mod social;
 mod stack_host_rollback;
 mod stack_host_steps;

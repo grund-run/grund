@@ -155,6 +155,7 @@ impl Fixture {
             ("GRUND_DATABASE_ACQUIRE_TIMEOUT".into(), "30".into()),
             ("GRUND_WORK_POLL_INTERVAL".into(), "1".into()),
             ("GRUND_ORGANISATIONS".into(), "multi".into()),
+            ("GRUND_SIGNUP_MIN_FILL_SECONDS".into(), "0".into()),
             (
                 "RUST_LOG".into(),
                 "grund=debug,grund_server=debug,grund_store=debug,warn".into(),
@@ -238,6 +239,7 @@ impl Fixture {
             ("GRUND_DATABASE_ACQUIRE_TIMEOUT".into(), "30".into()),
             ("GRUND_WORK_POLL_INTERVAL".into(), "1".into()),
             ("GRUND_ORGANISATIONS".into(), "multi".into()),
+            ("GRUND_SIGNUP_MIN_FILL_SECONDS".into(), "0".into()),
             ("GRUND_RELAY_ADDRESS".into(), format!("{LIGHTHOUSE}:8443")),
             ("GRUND_RELAY_URL".into(), RELAY_URL.into()),
             (

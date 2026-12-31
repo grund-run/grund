@@ -46,6 +46,7 @@ pub mod secrets;
 pub mod server;
 pub mod services;
 pub mod setup_link;
+pub mod signup_guard;
 pub mod state;
 pub mod telemetry;
 pub mod templates;

@@ -74,6 +74,7 @@ docker run -d --name "$name" --read-only --cap-drop ALL --network "$network" \
   -e GRUND_WORK_POLL_INTERVAL=1 -e GRUND_HEALTH_INTERVAL=1 \
   -e GRUND_LOGIN_ATTEMPTS_PER_ADDRESS=0 -e GRUND_MAIL_REQUESTS_PER_ADDRESS=0 \
   -e GRUND_ENROLL_ATTEMPTS_PER_ADDRESS=0 \
+  -e GRUND_SIGNUP_MIN_FILL_SECONDS=0 -e GRUND_SIGNUPS_PER_DAY=0 -e GRUND_SIGNUP_MAILS_PER_DAY=0 \
   -e GRUND_ORGANISATIONS=multi \
   "$img" >/dev/null
 GRUND_ACCEPT_URL="http://127.0.0.1:$port" ./accept-bootstrap.sh docker exec "$name" /grund

@@ -329,6 +329,7 @@ steps:
         GRUND_WORK_POLL_INTERVAL=1 GRUND_HEALTH_INTERVAL=1
         GRUND_LOGIN_ATTEMPTS_PER_ADDRESS=0 GRUND_MAIL_REQUESTS_PER_ADDRESS=0
         GRUND_ENROLL_ATTEMPTS_PER_ADDRESS=0
+        GRUND_SIGNUP_MIN_FILL_SECONDS=0 GRUND_SIGNUPS_PER_DAY=0 GRUND_SIGNUP_MAILS_PER_DAY=0
         GRUND_ORGANISATIONS=multi
         ./.image/grund serve > server.log 2>&1 &
       - >-
@@ -338,8 +339,9 @@ steps:
         GRUND_ORGANISATIONS=multi
         ./accept-bootstrap.sh ./.image/grund
       # Every test reaches this one server from one address, so the
-      # per-address limits are off here, and it runs as grund's hosted
-      # service does (multi), because the tests sign up many accounts. The
+      # per-address limits are off here. It runs as grund's hosted service
+      # does (multi), because the tests sign up many accounts, instantly:
+      # the daily sign-up caps and the form's fill time are off too. The
       # spawned-binary run in `test` covers the limits and single mode.
       # cargo runs a test binary from its package directory; so does this.
       - cd crates/grund && { ../../.accept/tests --skip "$${TIMING_TEST}" && ../../.accept/tests --exact "$${TIMING_TEST}"; } || { echo "--- server log"; cat ../../server.log; exit 1; }
