@@ -4,6 +4,7 @@
 //! `state.organisations()`, `state.machines()`.
 
 pub mod account_events;
+pub mod account_removal;
 pub mod accounts;
 pub mod agent_updates;
 pub mod agents;

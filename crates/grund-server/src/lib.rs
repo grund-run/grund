@@ -210,6 +210,7 @@ pub async fn serve(
         ))
         .add(services::entry::EntryKeys::new(state.clone()))
         .add(services::maintenance::Sweeper::new(state.clone()))
+        .add(signup_guard::reaper::Reaper::new(state.clone()))
         .add(services::app_telemetry::TelemetrySweeper::new(
             state.clone(),
         ))

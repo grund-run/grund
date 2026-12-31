@@ -11,4 +11,5 @@ pub mod caps;
 pub mod config;
 pub mod form;
 pub mod host;
+pub mod reaper;
 mod state_host;

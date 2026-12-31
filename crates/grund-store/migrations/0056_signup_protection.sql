@@ -17,3 +17,11 @@ ALTER TABLE grund_notifications ADD CONSTRAINT grund_notifications_kind_check CH
     'operator.host_unreachable', 'operator.migration_timeout',
     'operator.migration_failed', 'operator.lease_failed',
     'operator.signup_cap_reached'));
+
+-- When the automatic removal of unconfirmed sign-ups first ran. It removes
+-- only sign-ups registered since; older ones go only through the operator's
+-- `grund account-admin prune`.
+CREATE TABLE grund_unconfirmed_cleanup (
+    singleton    BOOLEAN     PRIMARY KEY DEFAULT true CHECK (singleton),
+    active_since TIMESTAMPTZ NOT NULL
+);

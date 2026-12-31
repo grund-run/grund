@@ -64,7 +64,9 @@ async fn a_named_account_goes_only_when_nothing_else_needs_it(pool: PgPool) {
         verdict(&pool, "nosuchaccount").await,
         Verdict::Keep("no such account")
     );
-    let unconfirmed = account_removal::unconfirmed(&pool, 72, 100).await.unwrap();
+    let unconfirmed = account_removal::unconfirmed(&pool, 72, None, 100)
+        .await
+        .unwrap();
     assert!(
         unconfirmed.is_empty(),
         "the kept unconfirmed ones are not candidates either: {unconfirmed:?}"

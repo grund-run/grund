@@ -45,6 +45,8 @@ mod sessions;
 mod setup;
 mod signup;
 mod signup_bots;
+mod signup_invite_only;
+mod signup_limits;
 mod social;
 mod stack_host_rollback;
 mod stack_host_steps;

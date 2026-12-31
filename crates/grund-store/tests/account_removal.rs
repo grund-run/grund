@@ -20,7 +20,9 @@ async fn only_unconfirmed_sign_ups_past_their_time_are_candidates(pool: PgPool) 
     sign_up(&events, "confirmedsignup").await;
     age(&pool).await;
 
-    let found = account_removal::unconfirmed(&pool, 72, 100).await.unwrap();
+    let found = account_removal::unconfirmed(&pool, 72, None, 100)
+        .await
+        .unwrap();
     let ids: Vec<Uuid> = found.iter().map(|c| c.account_id).collect();
     assert_eq!(ids, vec![old]);
 }
@@ -30,7 +32,7 @@ async fn a_removed_sign_up_frees_its_name_even_after_a_replay(pool: PgPool) {
     let events = store(&pool).await;
     let (account_id, organisation_id) = sign_up(&events, "qwertyuiop").await;
     age(&pool).await;
-    let candidate = account_removal::unconfirmed(&pool, 72, 100)
+    let candidate = account_removal::unconfirmed(&pool, 72, None, 100)
         .await
         .unwrap()
         .remove(0);
@@ -39,7 +41,7 @@ async fn a_removed_sign_up_frees_its_name_even_after_a_replay(pool: PgPool) {
     assert_eq!(named(&pool, "qwertyuiop").await, 0);
     assert_eq!(count(&pool, "grund_account_emails").await, 0);
     assert!(
-        account_removal::unconfirmed(&pool, 72, 100)
+        account_removal::unconfirmed(&pool, 72, None, 100)
             .await
             .unwrap()
             .is_empty()
@@ -82,7 +84,7 @@ async fn a_removal_survives_a_projection_rebuild(pool: PgPool) {
     sign_up(&events, "botsignup").await;
     let (kept, kept_organisation) = sign_up(&events, "confirmedsignup").await;
     age(&pool).await;
-    let candidate = account_removal::unconfirmed(&pool, 72, 100)
+    let candidate = account_removal::unconfirmed(&pool, 72, None, 100)
         .await
         .unwrap()
         .remove(0);

@@ -767,7 +767,8 @@ pub async fn queue_existing(pool: &PgPool, epoch: Uuid) -> Result<(), sqlx::Erro
     tx.commit().await
 }
 
-async fn enqueue_change(
+/// Queues `RecordOrganisation` under `epoch`, for callers without [`State`].
+pub async fn enqueue_change(
     connection: &mut PgConnection,
     epoch: Uuid,
     event_id: Uuid,

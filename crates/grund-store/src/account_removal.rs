@@ -3,6 +3,7 @@
 //! unconfirmed past their time, and accounts the operator names. The events
 //! that end them are recorded by the caller's unit of work.
 
+use chrono::{DateTime, Utc};
 use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
 
@@ -69,16 +70,19 @@ impl Flagged {
 }
 
 /// Up to `limit` accounts, oldest first, still unconfirmed `ttl_hours` after
-/// they registered, with no linked identity, that may go.
+/// they registered, with no linked identity, that may go. With `since`, only
+/// those registered at or after it.
 pub async fn unconfirmed(
     executor: impl PgExecutor<'_>,
     ttl_hours: u32,
+    since: Option<DateTime<Utc>>,
     limit: i64,
 ) -> Result<Vec<Candidate>, sqlx::Error> {
     let query = format!(
         "SELECT account_id, organisation_id, username FROM ({FLAGS} \
            WHERE a.email_verified_at IS NULL \
              AND a.registered_at < clock_timestamp() - make_interval(hours => $1) \
+             AND ($3::timestamptz IS NULL OR a.registered_at >= $3) \
              AND NOT EXISTS (SELECT 1 FROM grund_identities i WHERE i.account_id = a.account_id) \
            ORDER BY a.registered_at, a.account_id) f \
          WHERE personal AND NOT elsewhere AND NOT shared AND NOT resources LIMIT $2"
@@ -86,6 +90,7 @@ pub async fn unconfirmed(
     sqlx::query_as(sqlx::AssertSqlSafe(query))
         .bind(ttl_hours as i32)
         .bind(limit)
+        .bind(since)
         .fetch_all(executor)
         .await
 }
