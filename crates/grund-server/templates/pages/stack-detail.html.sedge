@@ -1,7 +1,7 @@
 use crate::templates::FormState;
 use crate::web::stacks::Action;
-use crate::templates::compiled::components::{PageHead, Panel, Facts, Fact, External, Para, Rows, Row, EmptyState, Menu, MenuItem, Form, HiddenField, Field, FieldError, Actions, Button};
-props crate::web::stacks::DetailPage<'_> { slug, stack, manages, csrf, action, form, errors };
+use crate::templates::compiled::components::{PageHead, Panel, Facts, Fact, External, Para, Rows, Row, EmptyState, Menu, MenuItem, Form, HiddenField, Field, FieldError, Actions, Button, ManagedFacts};
+props crate::web::stacks::DetailPage<'_> { slug, stack, managed, manages, csrf, action, form, errors };
 {let base = format!("/{slug}/stacks/{}", stack.name);}
 {let state = FormState { csrf, errors, banners: &std::collections::BTreeMap::new() };}
 {let (label, tone) = crate::web::stacks::status(&stack.status);}
@@ -37,6 +37,7 @@ props crate::web::stacks::DetailPage<'_> { slug, stack, manages, csrf, action, f
   </Facts>
   {if let Some(failure) = &stack.failure { <Para>{failure}</Para> }}
 </Panel>
+{if let Some(owner) = managed { <ManagedFacts owner={owner} /> }}
 <Panel id="stack-services" title="Services">
   <Rows>{for service in &stack.services {
     {let (service_status, service_tone) = crate::web::stacks::status(&service.status);}

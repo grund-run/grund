@@ -1145,6 +1145,15 @@ What a token can do:
   machines, domains or billing. No scope reaches the account, sessions,
   tokens, or creating, renaming and deleting organisations: those get
   `permission_denied`.
+- A `DeployStack` carrying `owner` (Forest organisation, project, destination,
+  release, commit) is a declarative release: it creates a missing stack in the
+  token's organisation (`no eligible machine in org <org>` creates nothing),
+  updates it otherwise, replays the same `forest:<destination>:<intent>` key,
+  and changes nothing when the stored file is the same. The first release
+  records the owner, adopting a hand-made stack unchanged; another owner, or an
+  artifact `organisation` other than the token's, is `permission_denied`.
+  Dashboard edits stay allowed; the next release overwrites them, and the
+  stack pages, editor and `grund stack list` mark the stack as managed.
 - It expires after 7, 30, 90 or 365 days, chosen when it is made. Owners and
   admins see and revoke every token of the organisation, members their own.
   A revoked or expired token is `unauthenticated` from the next call.

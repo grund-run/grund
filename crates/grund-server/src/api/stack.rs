@@ -23,6 +23,9 @@ use crate::{
     state::State,
 };
 
+mod managed;
+mod release;
+
 pub struct StackApi {
     state: State,
 }
@@ -300,6 +303,9 @@ impl StackService for StackApi {
     ) -> ServiceResult<DeployStackResponse> {
         let caller = principal(&ctx)?;
         let input: DeployStackRequest = owned(&*request)?;
+        if input.owner.is_set() {
+            return release::deploy(self, &ctx, &caller, input).await;
+        }
         let org = self.member(&caller, &input.organisation, true).await?;
         let allowed_apps = deploy_scope(&ctx, &input)?;
         mutation(input.expected_version, &input.idempotency_key, true)?;
@@ -348,7 +354,7 @@ impl StackService for StackApi {
             .await
             .map_err(failed)?;
         Response::ok(GetStackResponse {
-            stack: MessageField::from(stack(view)),
+            stack: MessageField::from(managed::with_owner(&self.state, org, view).await?),
             ..Default::default()
         })
     }
@@ -377,7 +383,7 @@ impl StackService for StackApi {
             String::new()
         };
         Response::ok(ListStacksResponse {
-            stacks: views.into_iter().map(stack).collect(),
+            stacks: managed::with_owners(&self.state, org, views).await?,
             next_page_token,
             ..Default::default()
         })

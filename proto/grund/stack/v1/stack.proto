@@ -103,6 +103,21 @@ message Stack {
   string yaml = 11;
   // Includes retained removed-service data, not just desired mounts.
   repeated Volume volumes = 12;
+  // Set when a declarative release owns the stack; the next release overwrites dashboard edits.
+  StackOwner managed = 13;
+}
+
+// The Forest release a declarative deploy comes from. The first release
+// records (forest_organisation, project, destination) as the stack's owner;
+// releases from another owner are refused.
+message StackOwner {
+  string forest_organisation = 1;
+  string project = 2;
+  string destination = 3;
+  string release = 4;
+  string commit = 5;
+  // The organisation the artifact names, if any; it must be the token's.
+  string organisation = 6;
 }
 
 message Preview {
@@ -153,6 +168,11 @@ message DeployStackRequest {
   // Must exactly name the removed services from preview; omission never authorizes removal.
   // Requires a signed-in owner/admin, a full organisation token or a release token.
   repeated string confirmed_removals = 8;
+  // A declarative release: creates the stack if it is missing (expected_version omitted) and
+  // updates it otherwise, at expected_version or the current version; the organisation may be
+  // omitted (the token's). Keyed forest:<destination>:<intent>; a key carrying that prefix is
+  // kept as sent. Omitted keeps a plain deploy.
+  StackOwner owner = 9;
 }
 message DeployStackResponse {
   Stack stack = 1;

@@ -1,10 +1,11 @@
 use crate::templates::FormState;
-use crate::templates::compiled::components::{PageHead, Panel, Form, HiddenField, CodeField, Code, Field, PairsField, Actions, Button, ButtonAdvanced, Para, Facts, Fact, Rows, Row, EmptyState, FieldError, Select, Expander};
-props crate::web::stacks::DeployPage<'_> { slug, manages, csrf, form, preview, errors, starters, secret_names };
+use crate::templates::compiled::components::{PageHead, Panel, Form, HiddenField, CodeField, Code, Field, PairsField, Actions, Button, ButtonAdvanced, Para, Facts, Fact, Rows, Row, EmptyState, FieldError, Select, Expander, ManagedWarning};
+props crate::web::stacks::DeployPage<'_> { slug, manages, csrf, form, preview, errors, starters, secret_names, managed };
 {let state = FormState { csrf, errors, banners: &std::collections::BTreeMap::new() };}
 {let cancel = if form.stack.is_empty() { format!("/{slug}/stacks") } else { format!("/{slug}/stacks/{}", form.stack) };}
 
 <PageHead title={form.title()} back={Some((&cancel, "Stacks"))} />
+{if let Some(owner) = managed { <ManagedWarning owner={owner} /> }}
 {if *manages {
   {if let Some(plan) = preview {
     <Panel id="stack-preview" title="Preview">

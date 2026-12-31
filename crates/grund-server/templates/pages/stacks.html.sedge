@@ -1,5 +1,5 @@
 use crate::templates::compiled::components::{PageHead, Rows, Row, EmptyState, Button, Para};
-props crate::web::stacks::ListPage<'_> { slug, manages, stacks, next };
+props crate::web::stacks::ListPage<'_> { slug, manages, stacks, next, managed };
 
 <PageHead title="Stacks" />
 {if stacks.is_empty() {
@@ -13,7 +13,7 @@ props crate::web::stacks::ListPage<'_> { slug, manages, stacks, next };
 } else {
   <Rows>{for stack in *stacks {
     {let (label, tone) = crate::web::stacks::status(&stack.status);}
-    <Row name={&stack.name} href="/{slug}/stacks/{stack.name}" icon_name="layers" sub={&format!("Revision {} · {} services", stack.revision, stack.services.len())} detail={stack.address.as_deref().unwrap_or("Private")} status_text={Some(label)} status_tone={tone} />
+    <Row name={&stack.name} href="/{slug}/stacks/{stack.name}" icon_name="layers" tags={crate::web::stacks::managed::tags(managed, stack.id)} sub={&format!("Revision {} · {} services", stack.revision, stack.services.len())} detail={stack.address.as_deref().unwrap_or("Private")} status_text={Some(label)} status_tone={tone} />
   }}</Rows>
 }}
 {if let Some(after) = next {

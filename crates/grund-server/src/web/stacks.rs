@@ -29,6 +29,7 @@ use crate::{
     },
 };
 
+pub mod managed;
 mod starters;
 
 type Errors = BTreeMap<&'static str, String>;
@@ -38,11 +39,13 @@ pub struct ListPage<'a> {
     pub manages: bool,
     pub stacks: &'a [StackView],
     pub next: Option<Uuid>,
+    pub managed: &'a std::collections::HashMap<Uuid, grund_store::stack_owners::Owner>,
 }
 
 pub struct DetailPage<'a> {
     pub slug: &'a str,
     pub stack: &'a StackView,
+    pub managed: Option<&'a grund_store::stack_owners::Owner>,
     pub manages: bool,
     pub csrf: &'a str,
     pub action: Action,
@@ -59,6 +62,7 @@ pub struct DeployPage<'a> {
     pub errors: &'a Errors,
     pub starters: &'a [(&'static str, &'static str)],
     pub secret_names: Vec<(String, String)>,
+    pub managed: Option<&'a grund_store::stack_owners::Owner>,
 }
 
 #[derive(Default, Deserialize)]
@@ -375,6 +379,7 @@ pub async fn list(
         .await?;
     let next = (stacks.len() > 50).then(|| stacks[49].id);
     stacks.truncate(50);
+    let managed = managed::of_list(&state, member.membership.organisation_id, &stacks).await?;
     signed_in_typed(
         &state,
         &member.browser,
@@ -392,6 +397,7 @@ pub async fn list(
                 manages: manages(&member.membership),
                 stacks: &stacks,
                 next,
+                managed: &managed,
             })
         },
     )
@@ -451,6 +457,7 @@ async fn render_detail(
     form: &ActionForm,
     errors: &Errors,
 ) -> PageResult {
+    let managed = managed::of_stack(state, membership.organisation_id, stack.id).await?;
     signed_in_typed(
         state,
         browser,
@@ -470,6 +477,7 @@ async fn render_detail(
             crate::templates::compiled::pages::stack_detail::render(&DetailPage {
                 slug: &membership.slug,
                 stack,
+                managed: managed.as_ref(),
                 manages: manages(membership),
                 csrf,
                 action,
@@ -559,6 +567,7 @@ async fn render_deploy(
     preview: Option<&Preview>,
     errors: &Errors,
 ) -> PageResult {
+    let managed = managed::of_named(state, membership.organisation_id, &form.stack).await?;
     signed_in_typed(
         state,
         browser,
@@ -588,6 +597,7 @@ async fn render_deploy(
                     .iter()
                     .map(|(name, _)| (name.clone(), String::new()))
                     .collect(),
+                managed: managed.as_ref(),
             })
         },
     )
@@ -944,6 +954,7 @@ mod tests {
             errors: &errors,
             starters: starters::OPTIONS,
             secret_names: vec![("web.PASSWORD".into(), String::new())],
+            managed: None,
         });
         assert!(html.contains("name: shop"));
         assert!(html.contains("aria-invalid=\"true\""));

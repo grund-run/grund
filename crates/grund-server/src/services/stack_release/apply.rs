@@ -1,0 +1,87 @@
+use grund_config::stack;
+use grund_store::stack_owners;
+
+use super::{Release, ReleaseError, owner_of, placement};
+use crate::{
+    services::stacks::{Error, StackView, StacksState},
+    state::State,
+};
+
+pub(super) async fn replay(
+    state: &State,
+    release: &Release<'_>,
+    key: &str,
+) -> Result<Option<StackView>, ReleaseError> {
+    let Some(stored) = stack_owners::deploy_receipt(&state.pool, release.org, key)
+        .await
+        .map_err(Error::from)?
+    else {
+        return Ok(None);
+    };
+    let view: StackView = serde_json::from_value(stored).map_err(anyhow::Error::from)?;
+    if view.yaml != release.yaml {
+        return Err(Error::IdempotencyConflict.into());
+    }
+    owned(state, release, &view).await?;
+    Ok(Some(view))
+}
+
+async fn owned(
+    state: &State,
+    release: &Release<'_>,
+    view: &StackView,
+) -> Result<Option<stack_owners::Owner>, ReleaseError> {
+    let owner = owner_of(state, release.org, view.id).await?;
+    release.owner.admit(&view.name, owner.as_ref())?;
+    Ok(owner)
+}
+
+pub(super) async fn update(
+    state: &State,
+    release: &Release<'_>,
+    key: &str,
+    current: StackView,
+) -> Result<(StackView, bool), ReleaseError> {
+    let adopted = owned(state, release, &current).await?.is_none();
+    if release.unchanged(&current) {
+        return Ok((current, adopted));
+    }
+    let expected = release.expected.unwrap_or(current.version);
+    let view = release.deploy(state, key, Some(expected)).await?;
+    Ok((view, adopted))
+}
+
+pub(super) async fn create(
+    state: &State,
+    release: &Release<'_>,
+    key: &str,
+    name: &str,
+) -> Result<(StackView, bool), ReleaseError> {
+    let definition = stack::parse(release.yaml).map_err(Error::from)?;
+    placement::require_machine(state, release.org, release.slug, &definition).await?;
+    match release.deploy(state, key, release.expected).await {
+        Ok(view) => Ok((view, false)),
+        Err(Error::Conflict) if release.expected.is_none() => {
+            let current = state.stacks().get(release.org, name, None).await?;
+            update(state, release, key, current).await
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub(super) async fn record(
+    state: &State,
+    release: &Release<'_>,
+    view: &StackView,
+    adopted: bool,
+) -> Result<(), ReleaseError> {
+    let row = release.owner.row(view.id, adopted);
+    if stack_owners::record(&state.pool, release.org, &row)
+        .await
+        .map_err(Error::from)?
+    {
+        return Ok(());
+    }
+    let owner = owner_of(state, release.org, view.id).await?;
+    release.owner.admit(&view.name, owner.as_ref())
+}

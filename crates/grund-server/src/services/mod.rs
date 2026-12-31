@@ -30,6 +30,7 @@ pub mod relays;
 pub mod release_scope;
 pub mod runs;
 pub mod sessions;
+pub mod stack_release;
 pub mod stacks;
 pub mod terminators;
 pub mod tokens;

@@ -83,7 +83,7 @@ fn editor_file(html: &str) -> anyhow::Result<String> {
     ))
 }
 
-struct StackForm {
+pub(super) struct StackForm {
     csrf: String,
     key: String,
     stack: String,
@@ -92,7 +92,7 @@ struct StackForm {
 }
 
 impl StackForm {
-    fn from_page(html: &str, file: String) -> anyhow::Result<Self> {
+    pub(super) fn from_page(html: &str, file: String) -> anyhow::Result<Self> {
         Ok(Self {
             csrf: csrf_of(html).context("stack form has no CSRF token")?,
             key: hidden(html, "key").context("stack form has no request key")?,
@@ -102,7 +102,12 @@ impl StackForm {
         })
     }
 
-    async fn post(&self, when: &When, path: &str, extra: &[(&str, &str)]) -> anyhow::Result<()> {
+    pub(super) async fn post(
+        &self,
+        when: &When,
+        path: &str,
+        extra: &[(&str, &str)],
+    ) -> anyhow::Result<()> {
         let mut fields = vec![
             ("csrf", self.csrf.as_str()),
             ("key", self.key.as_str()),

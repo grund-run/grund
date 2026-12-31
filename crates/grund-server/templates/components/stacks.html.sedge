@@ -1,0 +1,16 @@
+use crate::templates::compiled::components::{Panel, Facts, Fact, Para, Callout};
+
+component ManagedFacts(owner: &grund_store::stack_owners::Owner) {
+<Panel id="stack-managed" title="Managed declaratively">
+  <Facts>
+    <Fact label="Project" value={&format!("{}/{}", owner.forest_organisation, owner.project)} />
+    <Fact label="Destination" value={&owner.destination} />
+    <Fact label="Release" value={if owner.release_name.is_empty() { "Not recorded" } else { &owner.release_name }} />
+    <Fact label="Commit" value={if owner.commit_sha.is_empty() { "Not recorded" } else { &owner.commit_sha }} />
+  </Facts>
+  <Para>A Forest release manages this stack. Dashboard edits are allowed; the next deploy overwrites them.</Para>
+</Panel>
+}
+component ManagedWarning(owner: &grund_store::stack_owners::Owner) {
+<Callout title="Managed declaratively" text={&format!("Forest {}/{} deploys this stack to {}. Manual changes are overwritten by the next deploy.", owner.forest_organisation, owner.project, owner.destination)} icon_name="alert" tone="orange" />
+}

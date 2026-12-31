@@ -35,6 +35,7 @@ pub mod runs;
 pub mod sessions;
 pub mod setup_links;
 pub mod social;
+pub mod stack_owners;
 pub mod stacks;
 pub mod throttle;
 pub mod tokens;

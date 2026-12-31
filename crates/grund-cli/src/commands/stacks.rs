@@ -449,6 +449,7 @@ pub async fn run(ctx: &Ctx, action: StacksAction) -> CliResult<Output> {
                     ("REVISION", "/revision"),
                     ("VERSION", "/version"),
                     ("ADDRESS", "/address"),
+                    ("MANAGED", "/managed/project"),
                 ],
             ))
         }
