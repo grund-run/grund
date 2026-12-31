@@ -431,6 +431,15 @@ pub async fn follow(ctx: &Ctx, stack: &str, service: &str, options: LogOptions) 
     app_telemetry::follow(ctx, &api, &org, LogsArgs { app, options }).await
 }
 
+const LIST_COLUMNS: &[(&str, &str)] = &[
+    ("NAME", "/name"),
+    ("STATUS", "/status"),
+    ("REVISION", "/revision"),
+    ("VERSION", "/version"),
+    ("ADDRESS", "/address"),
+    ("MANAGED", "/managed/project"),
+];
+
 pub async fn run(ctx: &Ctx, action: StacksAction) -> CliResult<Output> {
     let api = ctx.api()?;
     let org = ctx.org(&api).await?;
@@ -440,18 +449,7 @@ pub async fn run(ctx: &Ctx, action: StacksAction) -> CliResult<Output> {
             page_token,
         } => {
             let answer = api.call(&rpc("ListStacks"), json!({"organisation": org, "pageSize": page_size, "pageToken": page_token.unwrap_or_default()})).await?;
-            Ok(Output::table(
-                answer,
-                "/stacks",
-                &[
-                    ("NAME", "/name"),
-                    ("STATUS", "/status"),
-                    ("REVISION", "/revision"),
-                    ("VERSION", "/version"),
-                    ("ADDRESS", "/address"),
-                    ("MANAGED", "/managed/project"),
-                ],
-            ))
+            Ok(Output::table(answer, "/stacks", LIST_COLUMNS))
         }
         StacksAction::Status { stack } => Ok(Output::fields(get(&api, &org, &stack).await?)),
         StacksAction::Logs {
