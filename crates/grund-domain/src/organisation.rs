@@ -12,6 +12,15 @@ use uuid::Uuid;
 
 use grund_config::names::Username;
 
+#[path = "organisation_invitations.rs"]
+mod invitations;
+#[path = "organisation_membership.rs"]
+mod membership;
+#[path = "organisation_ownership.rs"]
+mod ownership;
+
+type Decided = Result<Vec<OrganisationEvent>, OrganisationError>;
+
 pub const ORGANISATION_CATEGORY: &str = "grund-organisation";
 
 /// How long an invitation link stays valid.
@@ -250,7 +259,10 @@ impl Organisation {
             .find(|i| i.invitation_id == invitation_id && i.expires_at > at)
     }
 
-    fn open_invitations(&self, at: DateTime<Utc>) -> impl Iterator<Item = &PendingInvitation> {
+    pub(crate) fn open_invitations(
+        &self,
+        at: DateTime<Utc>,
+    ) -> impl Iterator<Item = &PendingInvitation> {
         self.invitations.iter().filter(move |i| i.expires_at > at)
     }
 }
@@ -517,215 +529,21 @@ impl mire::Command for OrganisationCommand {
             Some(Role::Owner) => Ok(()),
             _ => Err(OrganisationError::NotAllowed),
         };
-        let managing = |actor: Uuid| match organisation.role_of(actor) {
-            Some(role) if role.manages_members() => Ok(role),
-            _ => Err(OrganisationError::NotAllowed),
-        };
         match self {
             OrganisationCommand::Create { .. } => unreachable!("handled above"),
             OrganisationCommand::Remove { owner, at } => {
                 Ok(crate::removal::remove_organisation(organisation, owner, at))
             }
-            OrganisationCommand::Invite {
-                actor,
-                invitation_id,
-                email_digest,
-                role,
-                at,
-            } => {
-                managing(actor)?;
-                if role == Role::Owner {
-                    return Err(OrganisationError::OwnerByInvitation);
-                }
-                let replaced: Vec<Uuid> = organisation
-                    .open_invitations(at)
-                    .filter(|i| i.email_digest == email_digest)
-                    .map(|i| i.invitation_id)
-                    .collect();
-                let open = organisation.open_invitations(at).count() - replaced.len();
-                if open >= MAX_PENDING_INVITATIONS {
-                    return Err(OrganisationError::TooManyInvitations);
-                }
-                let mut events: Vec<OrganisationEvent> = replaced
-                    .into_iter()
-                    .map(|invitation_id| OrganisationEvent::InvitationWithdrawn {
-                        invitation_id,
-                        withdrawal: Withdrawal::Replaced,
-                        withdrawn_by: actor,
-                        withdrawn_at: at,
-                    })
-                    .collect();
-                events.push(OrganisationEvent::InvitationIssued {
-                    invitation_id,
-                    email_digest,
-                    role,
-                    invited_by: actor,
-                    issued_at: at,
-                    expires_at: at + INVITATION_TTL,
-                });
-                Ok(events)
+            command @ (OrganisationCommand::Invite { .. }
+            | OrganisationCommand::RevokeInvitation { .. }
+            | OrganisationCommand::DeclineInvitation { .. }
+            | OrganisationCommand::AcceptInvitation { .. }) => {
+                invitations::handle(organisation, command)
             }
-            OrganisationCommand::RevokeInvitation {
-                actor,
-                invitation_id,
-                at,
-            } => {
-                managing(actor)?;
-                if organisation.open_invitation(invitation_id, at).is_none() {
-                    return Err(OrganisationError::NoSuchInvitation);
-                }
-                Ok(vec![OrganisationEvent::InvitationWithdrawn {
-                    invitation_id,
-                    withdrawal: Withdrawal::Revoked,
-                    withdrawn_by: actor,
-                    withdrawn_at: at,
-                }])
-            }
-            OrganisationCommand::DeclineInvitation {
-                invitation_id,
-                account_id,
-                email_digest,
-                at,
-            } => {
-                let invitation = organisation
-                    .open_invitation(invitation_id, at)
-                    .ok_or(OrganisationError::NoSuchInvitation)?;
-                if invitation.email_digest != email_digest {
-                    return Err(OrganisationError::WrongAddress);
-                }
-                Ok(vec![OrganisationEvent::InvitationWithdrawn {
-                    invitation_id,
-                    withdrawal: Withdrawal::Declined,
-                    withdrawn_by: account_id,
-                    withdrawn_at: at,
-                }])
-            }
-            OrganisationCommand::AcceptInvitation {
-                invitation_id,
-                account_id,
-                email_digest,
-                at,
-            } => {
-                let invitation = organisation
-                    .open_invitation(invitation_id, at)
-                    .ok_or(OrganisationError::NoSuchInvitation)?;
-                if invitation.email_digest != email_digest {
-                    return Err(OrganisationError::WrongAddress);
-                }
-                if organisation.role_of(account_id).is_some() {
-                    return Err(OrganisationError::AlreadyMember);
-                }
-                Ok(vec![
-                    OrganisationEvent::InvitationAccepted {
-                        invitation_id,
-                        account_id,
-                        accepted_at: at,
-                    },
-                    OrganisationEvent::MemberAdded {
-                        account_id,
-                        role: invitation.role,
-                        added_at: at,
-                    },
-                ])
-            }
-            OrganisationCommand::ChangeRole {
-                actor,
-                account_id,
-                role,
-                at,
-            } => {
-                let actor_role = managing(actor)?;
-                let current = organisation
-                    .role_of(account_id)
-                    .ok_or(OrganisationError::NoSuchMember)?;
-                if current == role {
-                    return Ok(vec![]);
-                }
-                if (current == Role::Owner || role == Role::Owner) && actor_role != Role::Owner {
-                    return Err(OrganisationError::NotAllowed);
-                }
-                if current == Role::Owner && organisation.owners() == 1 {
-                    return Err(OrganisationError::LastOwner);
-                }
-                Ok(vec![OrganisationEvent::MemberRoleChanged {
-                    account_id,
-                    role,
-                    changed_by: actor,
-                    changed_at: at,
-                }])
-            }
-            OrganisationCommand::RemoveMember {
-                actor,
-                account_id,
-                at,
-            } => {
-                let current = organisation
-                    .role_of(account_id)
-                    .ok_or(OrganisationError::NoSuchMember)?;
-                let departure = if actor == account_id {
-                    Departure::Left
-                } else {
-                    let actor_role = managing(actor)?;
-                    if current == Role::Owner && actor_role != Role::Owner {
-                        return Err(OrganisationError::NotAllowed);
-                    }
-                    Departure::Removed
-                };
-                if current == Role::Owner && organisation.owners() == 1 {
-                    return Err(OrganisationError::LastOwner);
-                }
-                Ok(vec![OrganisationEvent::MemberRemoved {
-                    account_id,
-                    departure,
-                    removed_by: actor,
-                    removed_at: at,
-                }])
-            }
-            OrganisationCommand::OperatorChangeOwnership {
-                operator_organisation,
-                organisation_id,
-                actor,
-                target,
-                new_role,
-                expected_role,
-                reason,
-                at,
-            } => {
-                if operator_organisation == organisation_id {
-                    return Err(OrganisationError::OperatorOrganisation);
-                }
-                let old_role = organisation.role_of(target);
-                if old_role != expected_role {
-                    return Err(OrganisationError::OwnershipConflict);
-                }
-                if old_role == new_role
-                    || (new_role != Some(Role::Owner) && old_role != Some(Role::Owner))
-                {
-                    return Err(OrganisationError::InvalidOwnershipChange);
-                }
-                if old_role == Some(Role::Owner) && organisation.owners() == 1 {
-                    return Err(OrganisationError::LastOwner);
-                }
-                let reason = reason.trim();
-                if reason.is_empty() || reason.chars().count() > 2000 {
-                    return Err(OrganisationError::InvalidOwnershipReason);
-                }
-                Ok(vec![OrganisationEvent::OperatorOwnershipChanged {
-                    operator_organisation,
-                    organisation_id,
-                    actor,
-                    target,
-                    old_role,
-                    new_role,
-                    previous_owners: organisation
-                        .members
-                        .iter()
-                        .filter(|member| member.role == Role::Owner)
-                        .map(|member| member.account_id)
-                        .collect(),
-                    reason: reason.to_owned(),
-                    occurred_at: at,
-                }])
+            command @ (OrganisationCommand::ChangeRole { .. }
+            | OrganisationCommand::RemoveMember { .. }
+            | OrganisationCommand::OperatorChangeOwnership { .. }) => {
+                membership::handle(organisation, command)
             }
             OrganisationCommand::Rename { actor, slug, at } => {
                 owning(actor)?;
