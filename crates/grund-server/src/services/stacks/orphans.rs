@@ -37,25 +37,6 @@ impl Stacks {
             .await
     }
 
-    pub(super) async fn delete_member(
-        &self,
-        work: &mut Work<'_>,
-        org: Uuid,
-        (id, operation): (Uuid, Uuid),
-        member: &store::Member,
-        (now, deadline): (DateTime<Utc>, DateTime<Utc>),
-    ) -> Result<(), Error> {
-        let sql = &mut **work.sql();
-        if grund_store::stack_inventory::keeps_pruned(sql, org, id, operation, member.app_id)
-            .await?
-        {
-            store::gate(work.sql(), org, id, &member.service, false, false, None).await?;
-            return Ok(());
-        }
-        self.delete_child(work, org, member.app_id, now, deadline)
-            .await
-    }
-
     /// An owner's purge of the orphans of stack `name`: `service`'s, or
     /// every one when `service` is `None`. Their apps and volumes are deleted
     /// and erased by the next purge pass; purging again changes nothing.

@@ -155,7 +155,7 @@ impl Stacks {
         if previous.operation.is_some() {
             return Err(Error::Busy);
         }
-        if previous.status == Status::Deleted {
+        if previous.closed() {
             return Err(Error::NotFound);
         }
         let removed = removed_services(&previous, &revision);

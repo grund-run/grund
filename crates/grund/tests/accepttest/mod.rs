@@ -14,6 +14,7 @@ mod declarative_orphans;
 mod declarative_placement;
 mod declarative_prune;
 mod declarative_prune_cli;
+mod declarative_revive;
 mod declarative_stacks;
 mod doctor;
 mod domains;

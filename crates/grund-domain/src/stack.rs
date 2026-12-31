@@ -207,6 +207,14 @@ pub enum Event {
     },
 }
 
+impl Stack {
+    /// Whether the stack is deleted with a purge deadline, so no deploy may
+    /// revise it until it is restored. A prune keeps a stack without one.
+    pub fn closed(&self) -> bool {
+        self.status == Status::Deleted && self.purge_after.is_some()
+    }
+}
+
 impl mire::Aggregate for Stack {
     type Event = Event;
 
@@ -292,6 +300,8 @@ pub enum Command {
         organisation_id: Uuid,
         name: String,
     },
+    /// A new revision; a stack deleted without a deadline (pruned) may be
+    /// revised back to life.
     Revise {
         revision: Revision,
         operation: Operation,
@@ -370,7 +380,7 @@ impl mire::Command for Command {
                 if state.operation.is_some() {
                     return Err(Error::Busy);
                 }
-                if state.status == Status::Deleted
+                if state.closed()
                     || revision.number != state.desired_revision + 1
                     || operation.target_revision != revision.number
                     || revision.services.is_empty()

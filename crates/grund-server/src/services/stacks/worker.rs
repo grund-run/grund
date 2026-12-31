@@ -868,27 +868,7 @@ impl Stacks {
         } else {
             let deleting = op.kind == Kind::Delete;
             let purge_after = if deleting {
-                let deadline = now
-                    + Duration::from_std(self.state.config.volume_delete_window)
-                        .map_err(anyhow::Error::from)?;
-                let deadline: DateTime<Utc> = sqlx::query_scalar(
-                    "SELECT GREATEST($3,MAX(a.purge_after),MAX(v.purge_after)) \
-                     FROM grund_stack_members member \
-                     JOIN grund_apps a ON a.organisation_id=member.organisation_id AND a.app_id=member.app_id \
-                     LEFT JOIN grund_volumes v ON v.organisation_id=member.organisation_id AND v.app_id=member.app_id \
-                     WHERE member.organisation_id=$1 AND member.stack_id=$2",
-                )
-                .bind(stack.organisation_id)
-                .bind(id)
-                .bind(deadline)
-                .fetch_one(&mut **work.sql())
-                .await?;
-                for member in store::members(&mut **work.sql(), stack.organisation_id, id).await? {
-                    let at = (now, deadline);
-                    self.delete_member(work, stack.organisation_id, (id, op.id), &member, at)
-                        .await?;
-                }
-                Some(deadline)
+                self.finish_delete(work, stack, (id, op.id), now).await?
             } else {
                 None
             };

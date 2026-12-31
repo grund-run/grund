@@ -28,7 +28,12 @@ pub(super) async fn settled(f: &Forest, name: &str) -> anyhow::Result<Value> {
     }
 }
 
-async fn refused(f: &Forest, body: Value, status: u16, code: &str) -> anyhow::Result<String> {
+pub(super) async fn refused(
+    f: &Forest,
+    body: Value,
+    status: u16,
+    code: &str,
+) -> anyhow::Result<String> {
     let answer = token_call(&f.client, &f.result, &f.bearer, "DeployStack", body).await?;
     f.result.status(status)?.connect_code(code)?;
     Ok(answer["message"].as_str().unwrap_or_default().to_owned())

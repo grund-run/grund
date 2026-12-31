@@ -1188,8 +1188,10 @@ What a token can do:
   `owner.prune: false` is kept. `grund stack prune --owner <project>
   --destination <d>` (owners and admins) deletes every stack of an owner.
   A pruned stack's services that have volumes are kept as orphans, with no
-  purge deadline, until an owner runs `grund stack purge-orphan <stack>`; a
-  manual `stack delete` keeps the volume delete window.
+  purge deadline, until an owner runs `grund stack purge-orphan <stack>`.
+  The stack itself is kept without a deadline too: a later release of it by
+  the same owner recreates it and reattaches those volumes. A manual
+  `stack delete` keeps the volume delete window and needs `stack restore`.
 - A release removes the services its file omits, except one whose current
   definition says `prune: false`, which is kept as it is. A removed service
   of a managed stack that has volumes stops, and its volumes stay, shown as

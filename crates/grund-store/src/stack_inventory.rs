@@ -88,24 +88,35 @@ pub async fn mark_pruned(
     Ok(())
 }
 
-/// Whether deleting `stack_id` by `operation` keeps `app_id` as an orphan:
-/// a prune started the operation and the app still has data.
-pub async fn keeps_pruned(
+/// Whether a prune started `operation`, the deletion of `stack_id`.
+pub async fn pruned_by(
     executor: impl PgExecutor<'_>,
     org: Uuid,
     stack_id: Uuid,
     operation: Uuid,
-    app_id: Uuid,
 ) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM grund_stack_owners WHERE organisation_id=$1 AND stack_id=$2 \
-         AND (pruning OR pruned_operation=$3)) \
-         AND EXISTS(SELECT 1 FROM grund_volumes WHERE organisation_id=$1 AND app_id=$4 \
-         AND status NOT IN ('pending_deletion','deleting','deleted'))",
+         AND (pruning OR pruned_operation=$3))",
     )
     .bind(org)
     .bind(stack_id)
     .bind(operation)
+    .fetch_one(executor)
+    .await
+}
+
+/// Whether `app_id` still has a volume that is not being deleted.
+pub async fn holds_data(
+    executor: impl PgExecutor<'_>,
+    org: Uuid,
+    app_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM grund_volumes WHERE organisation_id=$1 AND app_id=$2 \
+         AND status NOT IN ('pending_deletion','deleting','deleted'))",
+    )
+    .bind(org)
     .bind(app_id)
     .fetch_one(executor)
     .await

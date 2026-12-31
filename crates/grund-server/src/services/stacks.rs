@@ -4,6 +4,7 @@ mod capacity;
 pub mod hosts;
 mod mutations;
 pub mod orphans;
+mod retention;
 pub mod secret_confirmation;
 mod secret_inputs;
 pub mod secret_resolution;
@@ -394,10 +395,7 @@ impl Stacks {
                 return Err(Error::NotFound);
             }
         }
-        if old
-            .as_ref()
-            .is_some_and(|r| r.state.0.status == Status::Deleted)
-        {
+        if old.as_ref().is_some_and(|r| r.state.0.closed()) {
             return Err(Error::NotFound);
         }
         let previous = old
@@ -768,6 +766,7 @@ impl Stacks {
         }
         stack::validate_expanded(&revision.services)?;
         let ordered = order(&revision)?;
+        retention::revive_all(old.as_ref(), &ordered, &mut changed);
         changed.sort_by_key(|n| ordered.iter().position(|o| o == n));
         Ok((definition, revision, changed, old))
     }
