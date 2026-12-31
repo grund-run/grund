@@ -101,11 +101,6 @@ pub async fn all_stored(
     Ok(true)
 }
 
-/// How many pins are kept in the app's own store.
-pub fn app_pins(pins: &[SecretVersion]) -> usize {
-    pins.iter().filter(|pin| pin.source.is_app()).count()
-}
-
 /// The text a pin names, or `None` when it is not stored, does not open
 /// or is not UTF-8.
 pub async fn text(

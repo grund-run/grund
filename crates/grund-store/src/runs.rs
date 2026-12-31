@@ -84,15 +84,7 @@ pub async fn apply(
     if matches!(event, Event::Requested { .. }) {
         sqlx::query("INSERT INTO grund_run_inputs(organisation_id,run_id,app_id,release,secret_versions) SELECT $1,$2,$3,$4,$5 FROM grund_releases WHERE app_id=$3 AND number=$4 ON CONFLICT DO NOTHING")
             .bind(request.organisation_id).bind(id).bind(request.app_id).bind(request.release.number as i32).bind(Json(&request.release.secret_versions)).execute(&mut *connection).await?;
-        for secret in request
-            .release
-            .secret_versions
-            .iter()
-            .filter(|s| s.source.is_app())
-        {
-            sqlx::query("INSERT INTO grund_run_secret_pins(organisation_id,run_id,app_id,name,version) SELECT $1,$2,$3,$4,$5 FROM grund_run_inputs i JOIN grund_app_secrets s ON s.app_id=$3 AND s.name=$4 AND s.version=$5 WHERE i.organisation_id=$1 AND i.run_id=$2 ON CONFLICT DO NOTHING")
-                .bind(request.organisation_id).bind(id).bind(request.app_id).bind(&secret.name).bind(secret.version as i32).execute(&mut *connection).await?;
-        }
+        crate::run_secret_pins::pin(&mut *connection, request, id).await?;
         sqlx::query("INSERT INTO grund_app_telemetry_instances(organisation_id,instance_id,app_id,machine_id,release,placed_at,run_id) VALUES($1,$2,$2,$3,$4,$5,$2) ON CONFLICT DO NOTHING")
             .bind(request.organisation_id).bind(id).bind(request.machine_id).bind(request.release.number as i32).bind(request.requested_at).execute(&mut *connection).await?;
         sqlx::query("UPDATE grund_runs r SET log_bytes_received=GREATEST(log_bytes_received,COALESCE((SELECT SUM(payload_bytes) FROM grund_app_logs l WHERE l.organisation_id=$1 AND l.app_id=$2 AND l.instance_id=$2),0)) WHERE r.organisation_id=$1 AND r.run_id=$2")

@@ -317,7 +317,6 @@ impl Runs {
             .fetch_one(&mut **work.sql())
             .await?;
         let id = Uuid::now_v7();
-        let secret_count = secret_sources::app_pins(&release.secret_versions) as i64;
         work.run(
             id,
             Command::Request(Box::new(Request {
@@ -343,8 +342,9 @@ impl Runs {
             })),
         )
         .await?;
-        let pinned: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM grund_run_inputs WHERE organisation_id=$1 AND run_id=$2) AND (SELECT COUNT(*) FROM grund_run_secret_pins WHERE organisation_id=$1 AND run_id=$2)=$3")
-            .bind(org).bind(id).bind(secret_count).fetch_one(&mut **work.sql()).await?;
+        let pins = &service.release.secret_versions;
+        let pinned =
+            grund_store::run_secret_pins::complete(&mut **work.sql(), org, id, pins).await?;
         if !pinned {
             return Err(Error::Precondition("run_inputs_unavailable"));
         }

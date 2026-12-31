@@ -34,6 +34,9 @@ pub mod outbox;
 pub mod projections;
 pub mod registry_credentials;
 pub mod relays;
+#[cfg(test)]
+mod run_fixtures;
+pub mod run_secret_pins;
 pub mod runs;
 pub mod sessions;
 pub mod setup_links;
