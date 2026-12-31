@@ -14,6 +14,9 @@ pub enum Scope {
     MailEmail,
     MailAddress,
     EnrollAddress,
+    SignupDay,
+    SignupMailDay,
+    SignupMailEmail,
 }
 
 impl Scope {
@@ -24,6 +27,9 @@ impl Scope {
             Scope::MailEmail => "mail_email",
             Scope::MailAddress => "mail_address",
             Scope::EnrollAddress => "enroll_address",
+            Scope::SignupDay => "signup_day",
+            Scope::SignupMailDay => "signup_mail_day",
+            Scope::SignupMailEmail => "signup_mail_email",
         }
     }
 }

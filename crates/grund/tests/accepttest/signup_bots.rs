@@ -117,3 +117,26 @@ async fn a_post_without_a_served_form_has_expired() -> anyhow::Result<()> {
     anyhow::ensure!(accounts_named(&given, &name).await? == 0);
     Ok(())
 }
+
+#[tokio::test]
+async fn a_disposable_or_operator_blocked_domain_is_refused() -> anyhow::Result<()> {
+    let file = std::env::temp_dir().join(format!("blocked-{}.txt", std::process::id()));
+    std::fs::write(&file, "# ours\nblocked.test\n")?;
+    let path = file.display().to_string();
+    let Some((given, when, then)) =
+        testcase_configured(&[("GRUND_BLOCKED_EMAIL_DOMAINS_FILE", &path)]).await?
+    else {
+        return Ok(());
+    };
+    for email in ["someone@mailinator.com", "someone@mx.blocked.test"] {
+        let name = given.a_fresh_name("blocked");
+        posting_signup(&given, &when, &name, &[("email", email)]).await?;
+        then.status(422)?
+            .body_contains("Use a permanent email address.")?;
+        anyhow::ensure!(
+            accounts_named(&given, &name).await? == 0,
+            "{email} got through"
+        );
+    }
+    Ok(())
+}

@@ -9,11 +9,12 @@ use crate::{
         accounts::{AccountsState, FieldErrors, SignupForm, SignupOutcome},
         organisations::Home,
     },
+    signup_guard::admission::{self, Refusal},
     state::State,
     web::{
         browser::Browser,
         pages::{PageResult, forged, redirect},
-        signup_answers::{no_owner, signup_closed},
+        signup_answers::{no_owner, signup_closed, signup_paused},
         signup_form::{Page, fresh_stamp, screen, signup_page},
     },
 };
@@ -105,6 +106,11 @@ fn answer(
     match outcome {
         SignupOutcome::Sent { .. } => Ok(redirect("/signup/sent")),
         SignupOutcome::Invalid(errors) => invalid(&errors),
+        SignupOutcome::Refused(Refusal::Blocked) => invalid(&FieldErrors {
+            email: Some(admission::BLOCKED.into()),
+            ..FieldErrors::default()
+        }),
+        SignupOutcome::Refused(Refusal::Paused) => signup_paused(state, browser),
         SignupOutcome::Closed => signup_closed(state, browser),
         SignupOutcome::NoOwner => no_owner(state, browser),
         SignupOutcome::RateLimited => signup_page(

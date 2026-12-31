@@ -26,6 +26,7 @@ use crate::{
         passwords::{Passwords, PasswordsState},
     },
     setup_link,
+    signup_guard::admission,
     state::State,
 };
 
@@ -75,6 +76,8 @@ pub enum SignupOutcome {
     /// a setup link, not this form.
     NoOwner,
     RateLimited,
+    /// Stopped by sign-up protection (grund-docs design/signup-protection.md).
+    Refused(admission::Refusal),
 }
 
 /// How creating the owner through a setup link ended.
@@ -196,6 +199,9 @@ impl Accounts {
         };
         if !errors.is_empty() {
             return Ok(SignupOutcome::Invalid(errors));
+        }
+        if let Some(refusal) = admission::screen(&self.state, &email).await? {
+            return Ok(SignupOutcome::Refused(refusal));
         }
 
         let phc = self.passwords.hash(&form.password).await?;
@@ -491,7 +497,8 @@ impl Accounts {
         let account_id = Uuid::now_v7();
         let organisation_id = home.organisation_id().unwrap_or_else(Uuid::now_v7);
         let now = Utc::now();
-        let mail_allowed = self.limits.admit_mail_to(email.normalized()).await?;
+        let mail_allowed = self.limits.admit_mail_to(email.normalized()).await?
+            && admission::admit_signup_mail(&self.state, email.normalized()).await?;
         let mut work = Work::begin(&self.state.events, meta.request_id, "signup").await?;
         work.account(
             account_id,
@@ -552,7 +559,9 @@ impl Accounts {
     }
 
     async fn note_existing(&self, email: &EmailAddress) -> anyhow::Result<()> {
-        if !self.limits.admit_mail_to(email.normalized()).await? {
+        if !self.limits.admit_mail_to(email.normalized()).await?
+            || !admission::admit_signup_mail(&self.state, email.normalized()).await?
+        {
             return Ok(());
         }
         let payload = serde_json::json!({ "login_link": self.link("/login"), "reset_link": self.link("/reset") });
@@ -608,6 +617,7 @@ impl Accounts {
             .await?;
         }
         work.commit().await?;
+        admission::confirmed(&self.state, &redeemed.email_normalized).await?;
         tracing::info!(account_id = %redeemed.account_id, "email verified");
         if !verified.is_empty() && self.state.config.account_events.enabled() {
             wake(&self.state).await;
@@ -666,7 +676,9 @@ impl Accounts {
     }
 
     async fn resend_verification(&self, record: &LoginRecord) -> anyhow::Result<()> {
-        if !self.limits.admit_mail_to(&record.email_normalized).await? {
+        if !self.limits.admit_mail_to(&record.email_normalized).await?
+            || !admission::admit_resend(&self.state).await?
+        {
             return Ok(());
         }
         let mut tx = self.state.pool.begin().await?;

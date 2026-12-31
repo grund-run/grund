@@ -39,6 +39,7 @@ impl NotificationRow {
             "operator.migration_timeout" => "Migration timed out:",
             "operator.migration_failed" => "Migration settle failed:",
             "operator.lease_failed" => "Lease failed:",
+            "operator.signup_cap_reached" => "Daily sign-up cap reached:",
             _ => "Notification for",
         };
         format!("{action} {}", self.resource_name)
@@ -58,7 +59,8 @@ fn permitted(kind: &str, operator: bool) -> bool {
         "operator.host_unreachable"
         | "operator.migration_timeout"
         | "operator.migration_failed"
-        | "operator.lease_failed" => operator,
+        | "operator.lease_failed"
+        | "operator.signup_cap_reached" => operator,
         _ => false,
     }
 }

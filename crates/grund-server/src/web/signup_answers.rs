@@ -21,6 +21,17 @@ pub fn signup_closed(state: &State, browser: &Browser) -> PageResult {
     )
 }
 
+pub fn signup_paused(state: &State, browser: &Browser) -> PageResult {
+    message(
+        state,
+        browser,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Sign-up is paused for today",
+        "This grund has taken as many sign-ups as it takes in a day. Try again tomorrow.",
+        Some(("/login", "Sign in")),
+    )
+}
+
 pub fn no_owner(state: &State, browser: &Browser) -> PageResult {
     message(
         state,
