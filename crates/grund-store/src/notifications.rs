@@ -25,44 +25,57 @@ pub struct NotificationRow {
 impl NotificationRow {
     /// Factual display text; no event payload or user-supplied reason is stored.
     pub fn text(&self) -> String {
-        let action = match self.kind.as_str() {
-            "invitation.received" => "Invited to",
-            "release.failed" => "Release failed for",
-            "release.rolled_back" => "Release rolled back for",
-            "machine.out_of_service" => "Machine out of service:",
-            "machine.disconnected" => "Machine disconnected:",
-            "domain.certificate_issued" => "Certificate issued for",
-            "domain.certificate_failing" => "Certificate failing for",
-            "hosted_machine.ready" => "Hosted machine ready:",
-            "hosted_machine.failed" => "Hosted machine creation failed:",
-            "operator.host_unreachable" => "Fleet host unreachable:",
-            "operator.migration_timeout" => "Migration timed out:",
-            "operator.migration_failed" => "Migration settle failed:",
-            "operator.lease_failed" => "Lease failed:",
-            "operator.signup_cap_reached" => "Daily sign-up cap reached:",
-            _ => "Notification for",
-        };
+        let action = ACTIONS
+            .iter()
+            .find(|(kind, _)| *kind == self.kind)
+            .map_or("Notification for", |(_, action)| action);
         format!("{action} {}", self.resource_name)
     }
 }
 
+const ACTIONS: &[(&str, &str)] = &[
+    ("invitation.received", "Invited to"),
+    ("release.failed", "Release failed for"),
+    ("release.rolled_back", "Release rolled back for"),
+    ("machine.out_of_service", "Machine out of service:"),
+    ("machine.disconnected", "Machine disconnected:"),
+    ("domain.certificate_issued", "Certificate issued for"),
+    ("domain.certificate_failing", "Certificate failing for"),
+    ("hosted_machine.ready", "Hosted machine ready:"),
+    ("hosted_machine.failed", "Hosted machine creation failed:"),
+    ("operator.host_unreachable", "Fleet host unreachable:"),
+    ("operator.migration_timeout", "Migration timed out:"),
+    ("operator.migration_failed", "Migration settle failed:"),
+    ("operator.lease_failed", "Lease failed:"),
+    ("operator.signup_cap_reached", "Daily sign-up cap reached:"),
+];
+
+const MEMBER_KINDS: &[&str] = &[
+    "release.failed",
+    "release.rolled_back",
+    "machine.out_of_service",
+    "machine.disconnected",
+    "domain.certificate_issued",
+    "domain.certificate_failing",
+    "hosted_machine.ready",
+    "hosted_machine.failed",
+];
+
+const OPERATOR_KINDS: &[&str] = &[
+    "operator.host_unreachable",
+    "operator.migration_timeout",
+    "operator.migration_failed",
+    "operator.lease_failed",
+    "operator.signup_cap_reached",
+];
+
 fn permitted(kind: &str, operator: bool) -> bool {
-    match kind {
-        "release.failed"
-        | "release.rolled_back"
-        | "machine.out_of_service"
-        | "machine.disconnected"
-        | "domain.certificate_issued"
-        | "domain.certificate_failing"
-        | "hosted_machine.ready"
-        | "hosted_machine.failed" => !operator,
-        "operator.host_unreachable"
-        | "operator.migration_timeout"
-        | "operator.migration_failed"
-        | "operator.lease_failed"
-        | "operator.signup_cap_reached" => operator,
-        _ => false,
-    }
+    let kinds = if operator {
+        OPERATOR_KINDS
+    } else {
+        MEMBER_KINDS
+    };
+    kinds.contains(&kind)
 }
 
 fn safe_href(href: &str) -> bool {
