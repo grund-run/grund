@@ -35,6 +35,7 @@ mod outages;
 mod pages;
 mod partial_pages;
 mod placement;
+mod prune_accounts;
 mod registries;
 mod relay_certificates;
 mod release_token_stacks;

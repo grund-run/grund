@@ -20,6 +20,8 @@
 //! - `edge`: the entry edge, which terminates TLS for app addresses and
 //!   hands each connection to a machine's gate;
 //! - `edges`: mint enrollment tokens for edges, revoke and list them;
+//! - `account-admin`: remove unconfirmed or named accounts now (`prune`,
+//!   listing them first unless `--apply`), or confirm an address (`verify`);
 //!
 //! The rest are the client commands of `grund-cli` (grund-docs
 //! design/cli.md): `login`, `whoami`, `orgs`, `apps`, `machines`, `domains`,
@@ -161,6 +163,8 @@ enum Command {
         about = "Mint a one-time enrollment token for a grund edge, revoke an edge, or list them"
     )]
     Edges(grund_server::relays_command::EdgesCommand),
+    #[command(hide = true, about = ACCOUNT_ADMIN_ABOUT)]
+    AccountAdmin(grund_server::account_admin::AccountAdminCommand),
     #[command(flatten)]
     Client(grund_cli::Command),
 }
@@ -392,7 +396,11 @@ enum ServerCommand {
     EdgeToken(grund_server::relays_command::EdgesCommand),
     #[command(about = "Inspect, pause or resume the instance's machine update rollout")]
     Rollout(AgentUpdatesCommand),
+    #[command(about = ACCOUNT_ADMIN_ABOUT)]
+    AccountAdmin(grund_server::account_admin::AccountAdminCommand),
 }
+
+const ACCOUNT_ADMIN_ABOUT: &str = "Remove unconfirmed or named accounts, or confirm an account's address, in the instance's database";
 
 #[derive(clap::Args)]
 struct ServerDoctorArgs {
@@ -472,6 +480,7 @@ impl Command {
             Command::Relays(command) => Server(ServerCommand::RelayToken(command)),
             Command::Edge(command) => Server(ServerCommand::Edge(command)),
             Command::Edges(command) => Server(ServerCommand::EdgeToken(command)),
+            Command::AccountAdmin(command) => Server(ServerCommand::AccountAdmin(command)),
             Command::Client(command) => return Err(Box::new(command)),
         })
     }
@@ -753,6 +762,7 @@ async fn serve_role(
         ServerCommand::RelayToken(command) => grund_server::relays_command::run(command).await,
         ServerCommand::Edge(command) => grund_server::edge::run(command).await,
         ServerCommand::EdgeToken(command) => grund_server::relays_command::run_edges(command).await,
+        ServerCommand::AccountAdmin(command) => grund_server::account_admin::run(command).await,
         ServerCommand::Rollout(command) => agent_updates(command).await,
     }
 }
