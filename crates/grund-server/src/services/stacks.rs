@@ -542,7 +542,7 @@ impl Stacks {
                     });
             }
             if let Some(template) = catalogue {
-                template.configure_resources(&mut spec);
+                template.configure(&mut spec, service.settings.as_ref());
             }
             for reference in &refs {
                 let producer = definition
@@ -1546,7 +1546,7 @@ fn expand_service(
             }
         }
     }
-    template.configure_resources(&mut spec);
+    template.configure(&mut spec, definition.services[name].settings.as_ref());
     Ok((spec.validate()?, settings, refs))
 }
 
@@ -1556,6 +1556,10 @@ fn retained_service<'a>(revisions: &'a BTreeMap<u32, Revision>, name: &str) -> O
         .rev()
         .find_map(|revision| revision.services.get(name))
 }
+
+#[cfg(test)]
+#[path = "stacks/logical_replication_tests.rs"]
+mod logical_replication_tests;
 
 #[cfg(test)]
 mod template_settings_tests {

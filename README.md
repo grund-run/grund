@@ -947,6 +947,30 @@ release, so restart a db deployed earlier once first. Changing to another
 family, or to an image service, is refused. Take and verify a backup before
 upgrading; the runbook is in grund-docs, `docs/postgres-upgrade.md`.
 
+**Logical replication is opt-in on PostgreSQL 18**, for an app that reads its
+own WAL (a CDC or outbox consumer). Omitted, the database is unchanged.
+
+```yaml
+    db:
+      template: postgres-18
+      settings: {logical_replication: true, max_slot_wal_keep_size: 4 GiB}
+```
+
+The server runs with `wal_level=logical`, 10 replication slots and 10 WAL
+senders. `max_slot_wal_keep_size` (64 MiB to 1024 GiB) bounds the WAL one slot
+may hold back; it defaults to 2 GiB, or a quarter of a smaller hosted volume.
+A slot that falls further behind is invalidated (`wal_status = 'lost'`), and
+the app re-creates it. The first start with the option grants the app's role
+(`grund`) `REPLICATION` and `CREATE` on its database, once per volume, so it
+can create publications and slots. Turning it on or off is a new release and a
+restart. Before turning it off, drop the app's slots: PostgreSQL refuses to
+start with a logical slot and `wal_level` below `logical`. Backups copy slots
+with the volume; a restored volume has them as of the snapshot, so the app
+drops and re-creates its slots after a restore. grund has no template metrics:
+watch retained WAL per slot with `SELECT slot_name, wal_status,
+pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn) FROM pg_replication_slots`.
+The runbook is in grund-docs, `docs/postgres-logical-replication.md`.
+
 On every start PostgreSQL restores its template host-auth rule and any missing
 default configuration files. This does not repair database files or make a
 snapshot database-consistent; test a restored copy before relying on it.
