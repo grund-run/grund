@@ -206,7 +206,10 @@ pub const LEAVES: &[Leaf] = &[
         ..destroy(
             "stack purge-orphan",
             &["grund.stack.v1.StackService/PurgeOrphan"],
-            &["grund stack purge-orphan shop db --yes"],
+            &[
+                "grund stack purge-orphan shop db --yes",
+                "grund stack purge-orphan shop --yes",
+            ],
         )
     },
     write(

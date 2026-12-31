@@ -51,5 +51,5 @@ pub(super) async fn deploy(
     input["secrets"] = json!(secrets);
     input["confirmedRemovals"] = json!(args.confirmed_removals);
     let answer = api.call(&rpc("DeployStack"), input).await?;
-    finish(ctx, &api, &org, answer, &args.mutation, false).await
+    finish(ctx, api, org, answer, &args.mutation, false).await
 }

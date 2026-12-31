@@ -117,11 +117,11 @@ pub enum StacksAction {
         mutation: Mutation,
     },
     #[command(
-        about = "Delete every stack a Forest project deploys to a destination; volumes stay recoverable"
+        about = "Delete every stack a Forest project deploys to a destination; volumes are kept as orphans"
     )]
     Prune(prune::PruneArgs),
     #[command(
-        about = "Erase an orphaned service's app and volumes, kept since it left a managed stack"
+        about = "Erase orphaned services' apps and volumes, kept since they left a managed stack or it was pruned"
     )]
     PurgeOrphan(prune::PurgeOrphanArgs),
     #[command(about = "Restore a deleted stack and its retained data before expiry")]

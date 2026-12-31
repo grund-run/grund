@@ -34,7 +34,7 @@ async fn grund(f: &Forest, token: &str, args: &[&str]) -> anyhow::Result<Value> 
 }
 
 #[tokio::test]
-async fn grund_stack_prune_deletes_every_stack_of_an_owner_and_keeps_their_volumes()
+async fn grund_stack_prune_deletes_every_stack_of_an_owner_and_keeps_their_volumes_as_orphans()
 -> anyhow::Result<()> {
     let Some(f) = Forest::start().await? else {
         return Ok(());
@@ -59,10 +59,7 @@ async fn grund_stack_prune_deletes_every_stack_of_an_owner_and_keeps_their_volum
         "{pruned}"
     );
     let gone = deleted(&f, "first").await?;
-    ensure!(
-        volume(&gone, "web")?["status"] == "pending_deletion",
-        "{gone}"
-    );
+    ensure!(volume(&gone, "web")?["orphaned"] == true, "{gone}");
     let again = grund(&f, full, &args).await?;
     ensure!(again == pruned, "{again}");
     for name in ["second", "other"] {
@@ -71,5 +68,33 @@ async fn grund_stack_prune_deletes_every_stack_of_an_owner_and_keeps_their_volum
             "{name} was pruned"
         );
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn grund_stack_purge_orphan_erases_a_pruned_stacks_volumes() -> anyhow::Result<()> {
+    let Some(f) = Forest::start().await? else {
+        return Ok(());
+    };
+    seed(&f, "first", "retired", false).await?;
+    let full = token(&f.when, &f.then, &f.org, "admin", "TOKEN_SCOPE_FULL", &[]).await?;
+    let full = full.trim_start_matches("Bearer ");
+    let args = [
+        "stack",
+        "prune",
+        "--owner",
+        "retired",
+        "--destination",
+        "grund-dev",
+        "--yes",
+    ];
+    grund(&f, full, &args).await?;
+    deleted(&f, "first").await?;
+    let purged = grund(&f, full, &["stack", "purge-orphan", "first", "--yes"]).await?;
+    let web = volume(&purged["stack"], "web")?;
+    ensure!(
+        web["orphaned"] != true && web["status"] != "available",
+        "{purged}"
+    );
     Ok(())
 }

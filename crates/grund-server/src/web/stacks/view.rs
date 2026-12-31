@@ -70,8 +70,8 @@ pub fn volume_detail(volume: &VolumeView) -> Cow<'static, str> {
     let mut detail = storage_policy(&volume.storage);
     if crate::services::stacks::orphans::orphaned(volume) {
         detail.to_mut().push_str(
-            " · Orphaned: its service left the stack; kept until an owner purges it \
-             (grund stack purge-orphan) or a release adds the service back",
+            " · Orphaned: its service left the stack, or the stack was pruned; kept \
+             until an owner purges it (grund stack purge-orphan)",
         );
     }
     if let Some(deadline) = volume.purge_after {

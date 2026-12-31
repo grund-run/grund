@@ -55,3 +55,58 @@ pub async fn keeps_orphan(
     .fetch_one(executor)
     .await
 }
+
+/// Marks that a prune is deleting `stack_id`, before its operation exists.
+pub async fn mark_pruning(
+    executor: impl PgExecutor<'_>,
+    org: Uuid,
+    stack_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE grund_stack_owners SET pruning=true WHERE organisation_id=$1 AND stack_id=$2",
+    )
+    .bind(org)
+    .bind(stack_id)
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// Records the delete operation a prune started on `stack_id`.
+pub async fn mark_pruned(
+    executor: impl PgExecutor<'_>,
+    org: Uuid,
+    stack_id: Uuid,
+    operation: Option<Uuid>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE grund_stack_owners SET pruning=false,pruned_operation=COALESCE($3,pruned_operation) WHERE organisation_id=$1 AND stack_id=$2")
+        .bind(org)
+        .bind(stack_id)
+        .bind(operation)
+        .execute(executor)
+        .await?;
+    Ok(())
+}
+
+/// Whether deleting `stack_id` by `operation` keeps `app_id` as an orphan:
+/// a prune started the operation and the app still has data.
+pub async fn keeps_pruned(
+    executor: impl PgExecutor<'_>,
+    org: Uuid,
+    stack_id: Uuid,
+    operation: Uuid,
+    app_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM grund_stack_owners WHERE organisation_id=$1 AND stack_id=$2 \
+         AND (pruning OR pruned_operation=$3)) \
+         AND EXISTS(SELECT 1 FROM grund_volumes WHERE organisation_id=$1 AND app_id=$4 \
+         AND status NOT IN ('pending_deletion','deleting','deleted'))",
+    )
+    .bind(org)
+    .bind(stack_id)
+    .bind(operation)
+    .bind(app_id)
+    .fetch_one(executor)
+    .await
+}

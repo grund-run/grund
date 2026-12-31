@@ -1,6 +1,7 @@
 //! Pruning, as Flux `prune: true` (design §5): the stacks one Forest owner
 //! holds that its destination's inventory no longer lists are deleted, unless
-//! their last release said `prune: false`. Unowned stacks are never touched,
+//! their last release said `prune: false`; their members with volumes are kept
+//! as orphans until an owner purges them. Unowned stacks are never touched,
 //! and an empty inventory is refused rather than read as "delete everything".
 
 use std::collections::BTreeSet;
@@ -78,7 +79,10 @@ async fn delete(state: &State, prune: &Prune<'_>, held: &Held) -> Result<(), Rel
         if matches!(current.status.as_str(), "deleting" | "deleted") {
             return Ok(());
         }
-        match state
+        stack_inventory::mark_pruning(&state.pool, prune.org, held.stack_id)
+            .await
+            .map_err(Error::from)?;
+        let deleted = state
             .stacks()
             .delete(
                 prune.actor,
@@ -87,8 +91,16 @@ async fn delete(state: &State, prune: &Prune<'_>, held: &Held) -> Result<(), Rel
                 Some(current.version),
                 &key,
             )
+            .await;
+        let operation = deleted
+            .as_ref()
+            .ok()
+            .and_then(|view| view.operation.as_deref());
+        let operation = operation.and_then(|id| id.parse::<Uuid>().ok());
+        stack_inventory::mark_pruned(&state.pool, prune.org, held.stack_id, operation)
             .await
-        {
+            .map_err(Error::from)?;
+        match deleted {
             Err(Error::Conflict) => continue,
             result => return result.map(|_| ()).map_err(ReleaseError::from),
         }

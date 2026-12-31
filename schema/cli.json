@@ -10363,7 +10363,7 @@
       "rpcs": [
         "grund.stack.v1.StackService/PruneStacks"
       ],
-      "summary": "Delete every stack a Forest project deploys to a destination; volumes stay recoverable"
+      "summary": "Delete every stack a Forest project deploys to a destination; volumes are kept as orphans"
     },
     {
       "args": [
@@ -10412,9 +10412,9 @@
           "value_name": "STACK"
         },
         {
+          "description": "One orphaned service; default every orphan of the stack",
           "name": "service",
           "positional": true,
-          "required": true,
           "type": "string",
           "value_name": "SERVICE"
         },
@@ -10438,7 +10438,8 @@
       "destructive": true,
       "dry_run": true,
       "examples": [
-        "grund stack purge-orphan shop db --yes"
+        "grund stack purge-orphan shop db --yes",
+        "grund stack purge-orphan shop --yes"
       ],
       "mutates": true,
       "output": {
@@ -10448,7 +10449,7 @@
       "rpcs": [
         "grund.stack.v1.StackService/PurgeOrphan"
       ],
-      "summary": "Erase an orphaned service's app and volumes, kept since it left a managed stack"
+      "summary": "Erase orphaned services' apps and volumes, kept since they left a managed stack or it was pruned"
     },
     {
       "args": [

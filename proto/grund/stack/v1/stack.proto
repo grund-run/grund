@@ -39,12 +39,14 @@ service StackService {
   rpc DeleteStack(DeleteStackRequest) returns (DeleteStackResponse);
   rpc RestoreStack(RestoreStackRequest) returns (RestoreStackResponse);
   // Deletes the stacks one Forest owner holds that its destination's inventory no longer
-  // lists, except those released with prune: false; their volumes are retained as for
-  // DeleteStack. An empty inventory is refused. A release token prunes only its stacks
+  // lists, except those released with prune: false. Members with volumes are kept as
+  // orphans, without a purge deadline, until PurgeOrphan. An empty inventory is refused. A release token prunes only its stacks
   // and always sends an inventory; owners and admins may prune every stack of an owner.
   rpc PruneStacks(PruneStacksRequest) returns (PruneStacksResponse);
-  // Deletes an orphaned service (removed from a managed stack, its volumes kept) and its
-  // volumes, which the next purge pass erases. Owners and admins with a full token only.
+  // Deletes an orphan (a service removed from a managed stack, or any member of a pruned
+  // stack, its volumes kept without a deadline) and its volumes, which the next purge pass
+  // erases; without a service, every orphan of the stack. Owners and admins with a full
+  // token only.
   rpc PurgeOrphan(PurgeOrphanRequest) returns (PurgeOrphanResponse);
 }
 
@@ -153,6 +155,7 @@ message PruneStacksResponse {
 message PurgeOrphanRequest {
   string organisation = 1;
   string name = 2;
+  // Empty purges every orphan of the stack.
   string service = 3;
 }
 message PurgeOrphanResponse {

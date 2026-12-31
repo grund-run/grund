@@ -98,7 +98,12 @@ pub(super) async fn purge_orphan(
     let view = api
         .state
         .stacks()
-        .purge_orphan(caller.account_id, org, &input.name, &input.service)
+        .purge_orphan(
+            caller.account_id,
+            org,
+            &input.name,
+            (!input.service.is_empty()).then_some(input.service.as_str()),
+        )
         .await
         .map_err(failed)?;
     Response::ok(PurgeOrphanResponse {

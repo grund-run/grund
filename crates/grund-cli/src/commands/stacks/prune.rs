@@ -34,8 +34,11 @@ pub struct PruneArgs {
 pub struct PurgeOrphanArgs {
     #[arg(value_name = "STACK")]
     pub stack: String,
-    #[arg(value_name = "SERVICE")]
-    pub service: String,
+    #[arg(
+        value_name = "SERVICE",
+        help = "One orphaned service; default every orphan of the stack"
+    )]
+    pub service: Option<String>,
     #[arg(long, help = "Do not ask; required without an interactive terminal")]
     pub yes: bool,
     #[arg(long, help = "Show the request without sending it")]
@@ -62,7 +65,7 @@ pub async fn prune(ctx: &Ctx, api: &Api, org: &str, args: PruneArgs) -> CliResul
         return Ok(dry_run(&[(rpc, input)], vec![]));
     }
     let question = format!(
-        "Delete every stack {} deploys to {}; their volumes stay recoverable",
+        "Delete every stack {} deploys to {}; their volumes are kept as orphans",
         args.owner, args.destination
     );
     ctx.confirm(args.yes, &question)?;
@@ -75,15 +78,16 @@ pub async fn purge_orphan(
     org: &str,
     args: PurgeOrphanArgs,
 ) -> CliResult<Output> {
-    let input = json!({"organisation": org, "name": args.stack, "service": args.service});
+    let service = args.service.as_deref().unwrap_or_default();
+    let input = json!({"organisation": org, "name": args.stack, "service": service});
     let rpc = super::rpc("PurgeOrphan");
     if args.dry_run {
         return Ok(dry_run(&[(rpc, input)], vec![]));
     }
-    let question = format!(
-        "Erase the orphaned service {} of stack {} and its volumes",
-        args.service, args.stack
-    );
+    let what = args.service.as_deref().map_or("every orphan".into(), |s| {
+        format!("the orphaned service {s}")
+    });
+    let question = format!("Erase {what} of stack {} and its volumes", args.stack);
     ctx.confirm(args.yes, &question)?;
     Ok(Output::fields(api.call(&rpc, input).await?))
 }

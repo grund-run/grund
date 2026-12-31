@@ -1187,7 +1187,9 @@ What a token can do:
   release token prunes only stacks it owns. A stack released with
   `owner.prune: false` is kept. `grund stack prune --owner <project>
   --destination <d>` (owners and admins) deletes every stack of an owner.
-  Pruned stacks keep their volumes, recoverable as with `stack delete`.
+  A pruned stack's services that have volumes are kept as orphans, with no
+  purge deadline, until an owner runs `grund stack purge-orphan <stack>`; a
+  manual `stack delete` keeps the volume delete window.
 - A release removes the services its file omits, except one whose current
   definition says `prune: false`, which is kept as it is. A removed service
   of a managed stack that has volumes stops, and its volumes stay, shown as

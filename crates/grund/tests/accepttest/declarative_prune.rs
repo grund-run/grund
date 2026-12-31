@@ -63,9 +63,12 @@ async fn a_release_prunes_only_its_own_stacks_missing_from_the_inventory() -> an
         "{first}"
     );
     let gone = deleted(&f, "second").await?;
+    let kept = volume(&gone, "web")?;
     ensure!(
-        volume(&gone, "web")?["status"] == "pending_deletion",
-        "volumes are retained: {gone}"
+        kept["orphaned"] == true
+            && kept["purgeAfter"].is_null()
+            && kept["status"] != "pending_deletion",
+        "a pruned stack's volume is an orphan without a deadline: {gone}"
     );
 
     let again = f.ok("PruneStacks", prune(&["ordered"], "p-2")).await?;
@@ -77,5 +80,28 @@ async fn a_release_prunes_only_its_own_stacks_missing_from_the_inventory() -> an
         );
     }
     ensure!(stack(&f, "manual").await?["version"] == manual["version"]);
+
+    let purge = json!({"organisation":f.org,"name":"second"});
+    f.refused("/grund.stack.v1.StackService/PurgeOrphan", purge.clone())
+        .await?;
+    let purged = call(&f.when, &f.then, "PurgeOrphan", purge).await?;
+    f.then.status(200)?;
+    ensure!(
+        volume(&purged["stack"], "web")?["orphaned"] != true,
+        "{purged}"
+    );
+
+    let ordered = stack(&f, "ordered").await?;
+    let delete = json!({"organisation":f.org,"name":"ordered","expectedVersion":ordered["version"],"idempotencyKey":"manual-delete"});
+    call(&f.when, &f.then, "DeleteStack", delete).await?;
+    f.then.status(200)?;
+    let manual = deleted(&f, "ordered").await?;
+    let window = volume(&manual, "web")?;
+    ensure!(
+        window["status"] == "pending_deletion"
+            && !window["purgeAfter"].is_null()
+            && window["orphaned"] != true,
+        "a manual delete keeps the delete window: {manual}"
+    );
     Ok(())
 }

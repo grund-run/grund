@@ -884,7 +884,8 @@ impl Stacks {
                 .fetch_one(&mut **work.sql())
                 .await?;
                 for member in store::members(&mut **work.sql(), stack.organisation_id, id).await? {
-                    self.delete_child(work, stack.organisation_id, member.app_id, now, deadline)
+                    let at = (now, deadline);
+                    self.delete_member(work, stack.organisation_id, (id, op.id), &member, at)
                         .await?;
                 }
                 Some(deadline)

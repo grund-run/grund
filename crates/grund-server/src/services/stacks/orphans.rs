@@ -37,15 +37,34 @@ impl Stacks {
             .await
     }
 
-    /// An owner's purge of an orphaned service of stack `name`: its app and
-    /// volumes are deleted and erased by the next purge pass. Purging an
-    /// orphan already purged changes nothing.
+    pub(super) async fn delete_member(
+        &self,
+        work: &mut Work<'_>,
+        org: Uuid,
+        (id, operation): (Uuid, Uuid),
+        member: &store::Member,
+        (now, deadline): (DateTime<Utc>, DateTime<Utc>),
+    ) -> Result<(), Error> {
+        let sql = &mut **work.sql();
+        if grund_store::stack_inventory::keeps_pruned(sql, org, id, operation, member.app_id)
+            .await?
+        {
+            store::gate(work.sql(), org, id, &member.service, false, false, None).await?;
+            return Ok(());
+        }
+        self.delete_child(work, org, member.app_id, now, deadline)
+            .await
+    }
+
+    /// An owner's purge of the orphans of stack `name`: `service`'s, or
+    /// every one when `service` is `None`. Their apps and volumes are deleted
+    /// and erased by the next purge pass; purging again changes nothing.
     pub async fn purge_orphan(
         &self,
         actor: Uuid,
         org: Uuid,
         name: &str,
-        service: &str,
+        service: Option<&str>,
     ) -> Result<StackView, Error> {
         let mut work = Work::begin(&self.state.events, Uuid::now_v7(), &actor.to_string()).await?;
         self.lock(&mut work, org).await?;
@@ -53,27 +72,20 @@ impl Stacks {
             .await?
             .ok_or(Error::NotFound)?;
         let stack = work.load_stack(row.stack_id).await?;
-        let desired = stack.revisions.get(&stack.desired_revision);
-        if desired.is_some_and(|revision| revision.services.contains_key(service)) {
-            return Err(invalid(
-                "service",
-                "the service is in the stack's file; it is not orphaned",
-            ));
-        }
-        let member = store::members(&mut **work.sql(), org, row.stack_id)
-            .await?
-            .into_iter()
-            .find(|member| member.service == service)
-            .ok_or_else(|| invalid("service", "the stack has no such orphaned service"))?;
-        let app = work.load_app(member.app_id).await?;
-        if !app.deleted {
+        let members = store::members(&mut **work.sql(), org, row.stack_id).await?;
+        let orphans = orphan_members(&stack, members, service)?;
+        let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+            .fetch_one(&mut **work.sql())
+            .await?;
+        work.allow_stack(row.stack_id);
+        for member in orphans {
+            let app = work.load_app(member.app_id).await?;
+            if app.deleted {
+                continue;
+            }
             if !app.replicas.is_empty() {
                 return Err(Error::Busy);
             }
-            work.allow_stack(row.stack_id);
-            let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
-                .fetch_one(&mut **work.sql())
-                .await?;
             self.delete_child(&mut work, org, member.app_id, now, now)
                 .await?;
         }
@@ -82,4 +94,26 @@ impl Stacks {
         self.state.wakes.documents_changed();
         self.get(org, name, None).await
     }
+}
+
+fn orphan_members(
+    stack: &Stack,
+    members: Vec<store::Member>,
+    service: Option<&str>,
+) -> Result<Vec<store::Member>, Error> {
+    let desired = stack.revisions.get(&stack.desired_revision);
+    let orphan = |name: &str| {
+        stack.status == Status::Deleted
+            || !desired.is_some_and(|revision| revision.services.contains_key(name))
+    };
+    if let Some(name) = service
+        && !(orphan(name) && members.iter().any(|member| member.service == name))
+    {
+        return Err(invalid("service", "the stack has no such orphaned service"));
+    }
+    Ok(members
+        .into_iter()
+        .filter(|member| orphan(&member.service))
+        .filter(|member| service.is_none_or(|name| member.service == name))
+        .collect())
 }
