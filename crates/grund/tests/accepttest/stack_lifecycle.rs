@@ -9,13 +9,18 @@ use std::time::{Duration, Instant};
 
 const SERVICE: &str = "/grund.stack.v1.StackService";
 
-async fn call(when: &When, then: &Then, method: &str, input: Value) -> anyhow::Result<Value> {
+pub(crate) async fn call(
+    when: &When,
+    then: &Then,
+    method: &str,
+    input: Value,
+) -> anyhow::Result<Value> {
     when.calling(&format!("{SERVICE}/{method}"), &input.to_string())
         .await?;
     then.json()
 }
 
-async fn ready(when: &When, then: &Then, org: &str) -> anyhow::Result<Value> {
+pub(crate) async fn ready(when: &When, then: &Then, org: &str) -> anyhow::Result<Value> {
     let started = Instant::now();
     loop {
         let value = call(

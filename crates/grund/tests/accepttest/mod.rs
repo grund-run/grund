@@ -25,6 +25,8 @@ mod partial_pages;
 mod placement;
 mod registries;
 mod relay_certificates;
+mod release_token_stacks;
+mod release_tokens;
 mod reset;
 mod runs;
 mod sessions;
