@@ -27,6 +27,7 @@ pub mod outbox;
 pub mod passwords;
 pub mod registry_credentials;
 pub mod relays;
+pub mod release_scope;
 pub mod runs;
 pub mod sessions;
 pub mod stacks;

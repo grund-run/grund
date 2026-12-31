@@ -26,6 +26,8 @@
 //! [`Requirement::SessionOrToken`]. Stack handlers preserve organisation and role
 //! precedence before requiring a full organisation token for every mutation;
 //! deploy tokens can only read stacks, subject to their existing app allowlists.
+//! A token of scope `release` reaches only the stack procedures
+//! `services::release_scope` lists, whatever this table says (`token_reach`).
 //! The app deploy and volume read/create procedures CI needs remain available,
 //! but not app deletion, restoration or backup-key export.
 //! A token of scope `full` also calls those marked
@@ -57,6 +59,7 @@ pub mod relay_enrollment;
 pub mod run;
 pub mod stack;
 pub mod token;
+pub mod token_reach;
 pub mod volume;
 
 use std::{sync::Arc, time::Duration};
@@ -1382,15 +1385,7 @@ pub fn authorized_with_extensions(
         .find(|(procedure, _)| *procedure == path)
         .map(|(_, requirement)| requirement);
     let extensions = ctx.extensions();
-    if path.starts_with("/grund.volume.v1.VolumeService/")
-        && extensions
-            .get::<TokenCaller>()
-            .is_some_and(|token| token.apps.is_some())
-    {
-        return Err(ConnectError::permission_denied(
-            "an app-limited token cannot manage volumes",
-        ));
-    }
+    token_reach::admits(path, extensions.get::<TokenCaller>())?;
     match requirement {
         Some(Requirement::Session) if extensions.get::<Caller>().is_some() => Ok(()),
         Some(Requirement::Session) if extensions.get::<TokenCaller>().is_some() => {

@@ -127,11 +127,7 @@ async fn tokens_view(
                 mine: t.account_id == session.account_id,
                 created: t.created_at.format("%-d %b %Y").to_string(),
                 expires: t.expires_at.format("%-d %b %Y").to_string(),
-                scope: if TokenScope::parse(&t.scope) == TokenScope::Full {
-                    "Full"
-                } else {
-                    "Deploy"
-                },
+                scope: TokenScope::parse(&t.scope).label(),
                 used,
             }
         })
@@ -216,6 +212,36 @@ pub struct CreateForm {
     scope: String,
 }
 
+fn refused(
+    refusal: CreateRefusal,
+    form: CreateForm,
+    days: u32,
+) -> (StatusCode, TokensForm<'static>) {
+    let (status, create_error) = match refusal {
+        CreateRefusal::Invalid(problem) | CreateRefusal::InvalidApps(problem) => {
+            (StatusCode::OK, problem)
+        }
+        CreateRefusal::TooMany => (
+            StatusCode::OK,
+            format!(
+                "This organisation has {MAX_LIVE_PER_ORGANISATION} live tokens. Revoke some first."
+            ),
+        ),
+        CreateRefusal::Forbidden => (
+            StatusCode::FORBIDDEN,
+            "Only owners and admins make release tokens.".into(),
+        ),
+    };
+    let form = TokensForm {
+        create_error,
+        name: form.name,
+        days,
+        scope: form.scope,
+        ..Default::default()
+    };
+    (status, form)
+}
+
 /// `POST /{org}/settings/tokens`: makes a token and answers with the page
 /// that shows it, once.
 pub async fn create(
@@ -254,28 +280,7 @@ pub async fn create(
                 ..Default::default()
             },
         ),
-        Err(CreateRefusal::Invalid(problem) | CreateRefusal::InvalidApps(problem)) => (
-            StatusCode::OK,
-            TokensForm {
-                create_error: problem,
-                name: form.name,
-                days,
-                scope: form.scope,
-                ..Default::default()
-            },
-        ),
-        Err(CreateRefusal::TooMany) => (
-            StatusCode::OK,
-            TokensForm {
-                create_error: format!(
-                    "This organisation has {MAX_LIVE_PER_ORGANISATION} live tokens. Revoke some first."
-                ),
-                name: form.name,
-                days,
-                scope: form.scope,
-                ..Default::default()
-            },
-        ),
+        Err(refusal) => refused(refusal, form, days),
     };
     tokens_view(&state, &browser, &session, &membership, status, form).await
 }

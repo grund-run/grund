@@ -72,6 +72,28 @@ fn scope_message(scope: TokenScope) -> proto::TokenScope {
     match scope {
         TokenScope::Deploy => proto::TokenScope::TOKEN_SCOPE_DEPLOY,
         TokenScope::Full => proto::TokenScope::TOKEN_SCOPE_FULL,
+        TokenScope::Release => proto::TokenScope::TOKEN_SCOPE_RELEASE,
+    }
+}
+
+fn create_refusal(refused: CreateRefusal) -> ConnectError {
+    match refused {
+        CreateRefusal::Invalid(problem) => {
+            refusal(ConnectError::invalid_argument(problem), "name_invalid")
+        }
+        CreateRefusal::InvalidApps(problem) => {
+            refusal(ConnectError::invalid_argument(problem), "apps_invalid")
+        }
+        CreateRefusal::TooMany => refusal(
+            ConnectError::failed_precondition(format!(
+                "this organisation has {MAX_LIVE_PER_ORGANISATION} live tokens; revoke some first"
+            )),
+            "token_limit",
+        ),
+        CreateRefusal::Forbidden => refusal(
+            ConnectError::permission_denied("only owners and admins make release tokens"),
+            "release_forbidden",
+        ),
     }
 }
 
@@ -130,6 +152,7 @@ impl TokenService for TokenApi {
         }
         let scope = match request.scope.as_known() {
             Some(proto::TokenScope::TOKEN_SCOPE_FULL) => TokenScope::Full,
+            Some(proto::TokenScope::TOKEN_SCOPE_RELEASE) => TokenScope::Release,
             _ => TokenScope::Deploy,
         };
         let minted = match self
@@ -147,26 +170,7 @@ impl TokenService for TokenApi {
             .map_err(internal)?
         {
             Ok(minted) => minted,
-            Err(CreateRefusal::Invalid(problem)) => {
-                return Err(refusal(
-                    ConnectError::invalid_argument(problem),
-                    "name_invalid",
-                ));
-            }
-            Err(CreateRefusal::InvalidApps(problem)) => {
-                return Err(refusal(
-                    ConnectError::invalid_argument(problem),
-                    "apps_invalid",
-                ));
-            }
-            Err(CreateRefusal::TooMany) => {
-                return Err(refusal(
-                    ConnectError::failed_precondition(format!(
-                        "this organisation has {MAX_LIVE_PER_ORGANISATION} live tokens; revoke some first"
-                    )),
-                    "token_limit",
-                ));
-            }
+            Err(refused) => return Err(create_refusal(refused)),
         };
         let view = self
             .state

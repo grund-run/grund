@@ -7,8 +7,9 @@
 //! role there at the time of each call, so it can never do more than its
 //! maker could. Which procedures a token may call at all is the
 //! authorization table's (`api::AUTHORIZATION`), by the token's scope:
-//! `deploy` (the default) or `full` (Kasper may overrule `full`; auth.md
-//! §6).
+//! `deploy` (the default), `full` (Kasper may overrule `full`; auth.md
+//! §6) or `release`, a Forest destination's stack token
+//! (design/declarative-stacks.md §2; `release_scope`).
 
 use std::sync::Arc;
 
@@ -42,6 +43,9 @@ pub enum TokenScope {
     /// Every organisation procedure its maker's role allows, in its own
     /// organisation.
     Full,
+    /// A Forest destination's stack releases, made by an owner or admin
+    /// (`release_scope`).
+    Release,
 }
 
 impl TokenScope {
@@ -50,6 +54,7 @@ impl TokenScope {
         match self {
             TokenScope::Deploy => "deploy",
             TokenScope::Full => "full",
+            TokenScope::Release => "release",
         }
     }
 
@@ -57,8 +62,14 @@ impl TokenScope {
     pub fn parse(text: &str) -> Self {
         match text {
             "full" => TokenScope::Full,
+            "release" => TokenScope::Release,
             _ => TokenScope::Deploy,
         }
+    }
+
+    /// How the dashboard names it.
+    pub fn label(self) -> &'static str {
+        ["Deploy", "Full", "Release"][self as usize]
     }
 }
 
@@ -90,6 +101,8 @@ pub enum CreateRefusal {
     Invalid(String),
     InvalidApps(String),
     TooMany,
+    /// Only owners and admins make release tokens.
+    Forbidden,
 }
 
 /// Whether `text` has a token's shape, before anything is looked up.
@@ -118,6 +131,43 @@ fn manages(membership: &Membership) -> bool {
     Role::parse(&membership.role).is_some_and(Role::manages_members)
 }
 
+fn admissible(
+    membership: &Membership,
+    name: &str,
+    lifetime_days: u32,
+    scope: TokenScope,
+    mut apps: Vec<String>,
+) -> Result<(String, Vec<String>), CreateRefusal> {
+    let name = valid_name(name).map_err(CreateRefusal::Invalid)?;
+    if !LIFETIMES_DAYS.contains(&lifetime_days) {
+        return Err(CreateRefusal::Invalid(
+            "Choose one of the lifetimes offered.".into(),
+        ));
+    }
+    if apps.len() > 64 || (!apps.is_empty() && scope != TokenScope::Deploy) {
+        return Err(CreateRefusal::InvalidApps(
+            "Choose at most 64 apps, and only for a deploy token.".into(),
+        ));
+    }
+    if scope == TokenScope::Release && !manages(membership) {
+        return Err(CreateRefusal::Forbidden);
+    }
+    let count = apps.len();
+    apps.sort_unstable();
+    apps.dedup();
+    if apps.len() != count
+        || apps.iter().any(|name| {
+            grund_config::app::spec::AppName::parse(name)
+                .map_or(true, |parsed| parsed.as_str() != name)
+        })
+    {
+        return Err(CreateRefusal::InvalidApps(
+            "Use distinct, lowercase app names (1–32 characters, letters, digits and single hyphens).".into(),
+        ));
+    }
+    Ok((name, apps))
+}
+
 /// Makes, finds, lists and revokes tokens.
 #[derive(Clone)]
 pub struct Tokens {
@@ -134,35 +184,12 @@ impl Tokens {
         name: &str,
         lifetime_days: u32,
         scope: TokenScope,
-        mut apps: Vec<String>,
+        apps: Vec<String>,
     ) -> anyhow::Result<Result<Minted, CreateRefusal>> {
-        let name = match valid_name(name) {
-            Ok(name) => name,
-            Err(problem) => return Ok(Err(CreateRefusal::Invalid(problem))),
+        let (name, apps) = match admissible(membership, name, lifetime_days, scope, apps) {
+            Ok(admitted) => admitted,
+            Err(refused) => return Ok(Err(refused)),
         };
-        if !LIFETIMES_DAYS.contains(&lifetime_days) {
-            return Ok(Err(CreateRefusal::Invalid(
-                "Choose one of the lifetimes offered.".into(),
-            )));
-        }
-        if apps.len() > 64 || (!apps.is_empty() && scope != TokenScope::Deploy) {
-            return Ok(Err(CreateRefusal::InvalidApps(
-                "Choose at most 64 apps, and only for a deploy token.".into(),
-            )));
-        }
-        let count = apps.len();
-        apps.sort_unstable();
-        apps.dedup();
-        if apps.len() != count
-            || apps.iter().any(|name| {
-                grund_config::app::spec::AppName::parse(name)
-                    .map_or(true, |parsed| parsed.as_str() != name)
-            })
-        {
-            return Ok(Err(CreateRefusal::InvalidApps(
-                "Use distinct, lowercase app names (1–32 characters, letters, digits and single hyphens).".into(),
-            )));
-        }
         let token = format!("{PREFIX}{}", crypto::random_base62());
         let token_id = Uuid::now_v7();
         let mut tx = self.pool.begin().await?;
