@@ -150,4 +150,3 @@ if [ -s "$PGDATA/PG_VERSION" ]; then
     chown postgres:postgres "$PGDATA/postgresql.conf" "$PGDATA/pg_hba.conf" "$PGDATA/pg_ident.conf"
     chmod 0600 "$PGDATA/postgresql.conf" "$PGDATA/pg_hba.conf" "$PGDATA/pg_ident.conf"
 fi
-exec /usr/local/bin/docker-entrypoint.sh postgres -c 'listen_addresses=*'
