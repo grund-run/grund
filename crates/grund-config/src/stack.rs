@@ -11,9 +11,11 @@ use serde::{Deserialize, Serialize};
 use crate::app::file::{
     self, FileApp, FileCheck, FilePlacement, FilePort, FileProtocol, FileResources, Memory,
 };
-use crate::app::spec::{AppSettings, AppSpec, Protocol, SpecError};
+use crate::app::spec::{AppSettings, AppSpec, SpecError};
 
+mod graph;
 pub mod hosts;
+mod public;
 
 /// The largest raw stack file or serialized expanded stack, in bytes.
 pub const MAX_FILE_BYTES: usize = 1024 * 1024;
@@ -540,23 +542,7 @@ impl Definition {
             field: format!("stack.{}", error.field),
             problem: error.problem,
         })?;
-        let mut public_services = BTreeSet::new();
-        for (index, public) in self.public.iter().enumerate() {
-            let field = format!("stack.public[{index}]");
-            let Some(service) = self.services.get(&public.service) else {
-                return refuse(format!("{field}.service"), "name a declared service");
-            };
-            if !public_services.insert(&public.service) {
-                return refuse(
-                    format!("{field}.service"),
-                    "select each service only once; each app supports one public port",
-                );
-            }
-            if service.template.is_some() && public.port.is_empty() {
-                return refuse(format!("{field}.port"), "name an HTTP or h2c port");
-            }
-        }
-        hosts::validate(&self.public)?;
+        self.validate_targets()?;
         for (service_name, service) in &self.services {
             let field = format!("stack.services.{service_name}");
             name(service_name, &field)?;
@@ -588,43 +574,8 @@ impl Definition {
                 self.service(service_name, None)?;
             }
         }
-        let mut ready = BTreeSet::new();
-        loop {
-            let previous = ready.len();
-            for (service_name, service) in &self.services {
-                if service
-                    .depends_on
-                    .iter()
-                    .all(|dependency| ready.contains(dependency))
-                {
-                    ready.insert(service_name.clone());
-                }
-            }
-            if ready.len() == self.services.len() {
-                break;
-            }
-            if ready.len() == previous {
-                return refuse("stack.services", "dependency graph contains a cycle");
-            }
-        }
+        self.require_acyclic()?;
         validate_expanded(self)
-    }
-
-    fn validate_public(&self, service: &str, spec: &AppSpec) -> Result<(), SpecError> {
-        for (index, public) in self.public.iter().enumerate() {
-            if public.service == service
-                && !spec.ports.iter().any(|port| {
-                    port.name == public.port
-                        && matches!(port.protocol, Protocol::Http | Protocol::H2c)
-                })
-            {
-                return refuse(
-                    format!("stack.public[{index}].port"),
-                    "select a declared HTTP or h2c port",
-                );
-            }
-        }
-        Ok(())
     }
 
     /// Expands one service with a server-supplied catalogue spec and applies existing app validation.
