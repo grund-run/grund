@@ -36,7 +36,7 @@ use grund_store::{
     domains, machines,
     work::{Work, WorkError},
 };
-use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
+use ring::aead::LessSafeKey;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -454,8 +454,7 @@ fn merged_file_settings(
 }
 
 fn sealing_key(state: &State) -> LessSafeKey {
-    let key = state.secret.derive("app-secrets");
-    LessSafeKey::new(UnboundKey::new(&AES_256_GCM, &key).expect("a 32-byte AES-256 key"))
+    crate::services::sealing::key(&state.secret, "app-secrets")
 }
 
 fn aad(app_id: Uuid, name: &str, version: i32) -> Vec<u8> {
@@ -465,18 +464,7 @@ fn aad(app_id: Uuid, name: &str, version: i32) -> Vec<u8> {
 /// Seals a secret value: a random 12-byte nonce, then the ciphertext and
 /// tag, bound to the app, name and version.
 pub fn seal(key: &LessSafeKey, app_id: Uuid, name: &str, version: i32, value: &[u8]) -> Vec<u8> {
-    let mut nonce = [0u8; 12];
-    getrandom::fill(&mut nonce).expect("the system's random source");
-    let mut sealed = value.to_vec();
-    key.seal_in_place_append_tag(
-        Nonce::assume_unique_for_key(nonce),
-        Aad::from(aad(app_id, name, version)),
-        &mut sealed,
-    )
-    .expect("sealing a value within AES-GCM's limits");
-    let mut out = nonce.to_vec();
-    out.extend_from_slice(&sealed);
-    out
+    crate::services::sealing::seal(key, &aad(app_id, name, version), value)
 }
 
 /// Opens what [`seal`] made, or `None` if it was made for another app,
@@ -488,16 +476,7 @@ pub fn open(
     version: i32,
     sealed: &[u8],
 ) -> Option<Vec<u8>> {
-    if sealed.len() < 12 + 16 {
-        return None;
-    }
-    let (nonce, rest) = sealed.split_at(12);
-    let mut buffer = rest.to_vec();
-    let nonce = Nonce::try_assume_unique_for_key(nonce).ok()?;
-    let plain = key
-        .open_in_place(nonce, Aad::from(aad(app_id, name, version)), &mut buffer)
-        .ok()?;
-    Some(plain.to_vec())
+    crate::services::sealing::open(key, &aad(app_id, name, version), sealed)
 }
 
 fn observed(row: &apps::StatusRow) -> Option<Observation> {
@@ -3249,7 +3228,9 @@ mod tests {
 
     #[test]
     fn a_sealed_secret_opens_only_for_its_app_name_and_version() {
-        let key = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, &[7u8; 32]).unwrap());
+        let key = LessSafeKey::new(
+            ring::aead::UnboundKey::new(&ring::aead::AES_256_GCM, &[7u8; 32]).unwrap(),
+        );
         let app = Uuid::now_v7();
         let sealed = seal(&key, app, "db-password", 1, b"hunter2");
         assert!(!sealed.windows(7).any(|w| w == b"hunter2"));

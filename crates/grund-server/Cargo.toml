@@ -57,6 +57,7 @@ prost.workspace = true
 parking_lot = "0.12"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
 ring = "0.17"
+zeroize = "1"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 sedge-rt = { git = "https://git.kjuulh.io/kjuulh/sedge.git", rev = "a65801397851703ee774faa87e5986c30afbdc44" }
 sedx = { git = "https://git.kjuulh.io/kjuulh/sedge.git", rev = "a65801397851703ee774faa87e5986c30afbdc44" }
