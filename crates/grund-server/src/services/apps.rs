@@ -365,6 +365,7 @@ pub(crate) async fn generate_missing_template_credentials_in(
             .bind(org).bind(app_id).bind(&name).bind(version).bind(template.family)
             .execute(&mut **work.sql()).await?;
         versions.push(SecretVersion {
+            source: Default::default(),
             name,
             version: version as u32,
         });
@@ -1103,6 +1104,7 @@ impl Apps {
             )
             .await?;
             secret_versions.push(SecretVersion {
+                source: Default::default(),
                 name: secret.clone(),
                 version: version as u32,
             });
@@ -1315,6 +1317,7 @@ impl Apps {
             };
             if !versions.iter().any(|v| v.name == secret.secret) {
                 versions.push(SecretVersion {
+                    source: Default::default(),
                     name: secret.secret.clone(),
                     version: *version as u32,
                 });
@@ -2418,19 +2421,26 @@ impl Apps {
         else {
             return Ok(None);
         };
-        let key = sealing_key(&self.state);
+        let org = apps::app(&self.state.pool, placed.app_id)
+            .await?
+            .context("a placed replica's app is stored")?
+            .organisation_id;
         let mut values = Vec::new();
         for secret in &placed.secret_versions.0 {
-            let version = secret.version as i32;
-            let sealed = apps::secret_value(&self.state.pool, placed.app_id, &secret.name, version)
-                .await?
-                .context("a release names a secret version that is not stored")?;
-            let value = open(&key, placed.app_id, &secret.name, version, &sealed)
-                .context("a stored secret does not open with this instance's key")?;
+            let pool = &self.state.pool;
+            let value = crate::services::secret_sources::value(
+                pool,
+                &self.state,
+                org,
+                placed.app_id,
+                secret,
+            )
+            .await?
+            .context("a release names a secret version that is not stored")?;
             values.push(SecretValue {
                 name: secret.name.clone(),
                 version: secret.version,
-                value,
+                value: value.to_vec(),
             });
         }
         Ok(Some(values))

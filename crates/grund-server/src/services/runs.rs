@@ -19,7 +19,8 @@ use uuid::Uuid;
 use crate::{
     services::{
         agents::{AgentsState, MachineCaller},
-        apps::{machine_view, open},
+        apps::machine_view,
+        secret_sources,
     },
     state::State,
 };
@@ -305,18 +306,9 @@ impl Runs {
         if outstanding {
             return Err(Error::Precondition("run_outstanding"));
         }
-        for secret in &release.secret_versions {
-            if apps::secret_value(
-                &mut **work.sql(),
-                service.app_id,
-                &secret.name,
-                secret.version as i32,
-            )
-            .await?
-            .is_none()
-            {
-                return Err(Error::Precondition("run_inputs_unavailable"));
-            }
+        let pins = &release.secret_versions;
+        if !secret_sources::all_stored(work.sql(), org, service.app_id, pins).await? {
+            return Err(Error::Precondition("run_inputs_unavailable"));
         }
         if input.dry_run {
             return Ok(None);
@@ -325,7 +317,7 @@ impl Runs {
             .fetch_one(&mut **work.sql())
             .await?;
         let id = Uuid::now_v7();
-        let secret_count = release.secret_versions.len() as i64;
+        let secret_count = secret_sources::app_pins(&release.secret_versions) as i64;
         work.run(
             id,
             Command::Request(Box::new(Request {
@@ -573,13 +565,6 @@ impl Runs {
         let Some(args) = store::args(&mut *tx, org, id).await? else {
             return Ok(None);
         };
-        let key = ring::aead::LessSafeKey::new(
-            ring::aead::UnboundKey::new(
-                &ring::aead::AES_256_GCM,
-                &self.state.secret.derive("app-secrets"),
-            )
-            .map_err(|_| Error::Precondition("run_inputs_unavailable"))?,
-        );
         let mut env: Vec<agent::EnvVar> = request
             .release
             .spec
@@ -598,24 +583,9 @@ impl Runs {
                 .iter()
                 .find(|s| s.name == binding.secret)
                 .ok_or(Error::Precondition("run_inputs_unavailable"))?;
-            let sealed = apps::secret_value(
-                &mut *tx,
-                request.app_id,
-                &secret.name,
-                secret.version as i32,
-            )
-            .await?
-            .ok_or(Error::Precondition("run_inputs_unavailable"))?;
-            let value = open(
-                &key,
-                request.app_id,
-                &secret.name,
-                secret.version as i32,
-                &sealed,
-            )
-            .ok_or(Error::Precondition("run_inputs_unavailable"))?;
-            let value = String::from_utf8(value)
-                .map_err(|_| Error::Precondition("run_inputs_unavailable"))?;
+            let value = secret_sources::text(&mut *tx, &self.state, org, request.app_id, secret)
+                .await
+                .ok_or(Error::Precondition("run_inputs_unavailable"))?;
             env.retain(|e| e.name != binding.env);
             env.push(agent::EnvVar {
                 name: binding.env.clone(),

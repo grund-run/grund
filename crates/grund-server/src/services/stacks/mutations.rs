@@ -285,11 +285,11 @@ impl Stacks {
                             "an initial secret value is required separately from the file",
                         )
                     })?;
-                let sealed = apps::secret_value(
+                let sealed = crate::services::secret_sources::sealed(
                     &mut **work.sql(),
+                    org,
                     service.app_id,
-                    &pinned.name,
-                    pinned.version as i32,
+                    pinned,
                 )
                 .await?
                 .ok_or_else(|| invalid("secrets", "the pinned secret version is unavailable"))?;
@@ -492,6 +492,7 @@ impl Stacks {
                     .secret_versions
                     .retain(|s| s.name != supplied.name);
                 service.release.secret_versions.push(SecretVersion {
+                    source: Default::default(),
                     name: supplied.name.clone(),
                     version: version as u32,
                 });
@@ -593,6 +594,7 @@ impl Stacks {
                         .secret_versions
                         .retain(|v| v.name != secret_name);
                     consumer.release.secret_versions.push(SecretVersion {
+                        source: Default::default(),
                         name: secret_name,
                         version: version as u32,
                     });
@@ -623,11 +625,11 @@ impl Stacks {
                             "an initial secret value is required separately from the file",
                         )
                     })?;
-                if apps::secret_value(
+                if crate::services::secret_sources::sealed(
                     &mut **work.sql(),
+                    org,
                     service.app_id,
-                    &pinned.name,
-                    pinned.version as i32,
+                    pinned,
                 )
                 .await?
                 .is_none()

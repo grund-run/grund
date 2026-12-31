@@ -45,6 +45,28 @@ impl ReleaseSource {
 pub struct SecretVersion {
     pub name: String,
     pub version: u32,
+    /// Where the value is kept. Absent in releases made before there was
+    /// more than one place.
+    #[serde(default, skip_serializing_if = "SecretSource::is_app")]
+    pub source: SecretSource,
+}
+
+/// Where a pinned secret's value is kept.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SecretSource {
+    /// The backing app's own secret store.
+    #[default]
+    App,
+    /// The organisation's: a stack service whose app has no secret of that
+    /// name takes the organisation's.
+    Organisation,
+}
+
+impl SecretSource {
+    pub fn is_app(&self) -> bool {
+        *self == SecretSource::App
+    }
 }
 /// The durable origin of one externally requested release. The request
 /// fingerprint contains no credentials or raw artifact contents.
@@ -946,6 +968,7 @@ mod tests {
             actor: Uuid::from_u128(12),
             expected_release,
             secret_versions: vec![SecretVersion {
+                source: Default::default(),
                 name: "token".into(),
                 version: 4,
             }],
