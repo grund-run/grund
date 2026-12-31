@@ -145,6 +145,16 @@ steps:
       - buf lint proto
       - if [ "$${CI_PIPELINE_EVENT}" = "pull_request" ]; then buf breaking proto --against "https://git.kjuulh.io/grund/grund.git#branch=main,subdir=proto"; fi
 
+  postgres-template:
+    # The catalogue PostgreSQL 18 start scripts, run as the template runs
+    # them: as root in the template's pinned image, on a fresh data
+    # directory. Steps have no Docker, so this is the image itself. The
+    # digest is the catalogue's (grund-domain templates::logical tests).
+    image: postgres:18.7-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015
+    depends_on: []
+    commands:
+      - sh tools/postgres-template-test.sh
+
   test:
     image: rust:1.98.1-alpine3.24
     depends_on: []
@@ -350,7 +360,7 @@ steps:
     # Versions are immutable: a re-run of the same commit is refused (409),
     # which is correct, so it is tolerated.
     image: alpine:3.22
-    depends_on: [lint, proto, contract, guest-image]
+    depends_on: [lint, proto, postgres-template, contract, guest-image]
     when:
       - event: push
         branch: main
@@ -367,7 +377,7 @@ steps:
   # push to main. Builds, never pushes, and needs no secret.
   image-dry-run:
     image: woodpeckerci/plugin-docker-buildx:5
-    depends_on: [lint, proto, contract]
+    depends_on: [lint, proto, postgres-template, contract]
     when:
       - event: pull_request
     settings:
@@ -381,7 +391,7 @@ steps:
 
   image-publish:
     image: woodpeckerci/plugin-docker-buildx:5
-    depends_on: [lint, proto, contract]
+    depends_on: [lint, proto, postgres-template, contract]
     when:
       - event: push
         branch: main

@@ -963,8 +963,11 @@ A slot that falls further behind is invalidated (`wal_status = 'lost'`), and
 the app re-creates it. The first start with the option grants the app's role
 (`grund`) `REPLICATION` and `CREATE` on its database, once per volume, so it
 can create publications and slots. Turning it on or off is a new release and a
-restart. Before turning it off, drop the app's slots: PostgreSQL refuses to
-start with a logical slot and `wal_level` below `logical`. Backups copy slots
+restart. Turned off while slots remain, the database still starts: it keeps
+`wal_level=logical` and the 2 GiB default limit, and logs a warning naming
+the slots. Slots are never dropped for you; drop each with
+`SELECT pg_drop_replication_slot('name')`, and the next restart lowers
+`wal_level`. Backups copy slots
 with the volume; a restored volume has them as of the snapshot, so the app
 drops and re-creates its slots after a restore. grund has no template metrics:
 watch retained WAL per slot with `SELECT slot_name, wal_status,

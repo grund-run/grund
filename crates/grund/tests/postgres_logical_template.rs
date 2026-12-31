@@ -19,8 +19,7 @@ const LOGICAL: TemplateSettings = TemplateSettings {
 
 #[test]
 #[ignore = "requires Linux bridge access, Docker, and the catalogue's pinned PostgreSQL 18 image already provisioned locally"]
-fn enabling_logical_replication_on_an_existing_database_lets_its_role_create_a_publication_and_slot()
- {
+fn logical_replication_on_an_existing_database_creates_a_slot_that_turning_it_off_keeps() {
     let plain = templates::resolve("postgres-18", None).expect("PostgreSQL 18 exists");
     let mut fixture = Fixture::new(plain, &[]);
     fixture.start(Some(Mount::Writable));
@@ -33,7 +32,7 @@ fn enabling_logical_replication_on_an_existing_database_lets_its_role_create_a_p
     );
 
     fixture.remove_copy();
-    fixture.template = templates::resolve("postgres-18", Some(&LOGICAL)).expect("logical variant");
+    fixture.settings = Some(LOGICAL);
     fixture.start(Some(Mount::Writable));
     wait_until_listening(&fixture);
     assert_eq!(
@@ -81,6 +80,23 @@ fn enabling_logical_replication_on_an_existing_database_lets_its_role_create_a_p
         "the slot and its retained WAL survive a restart",
     );
     assert_eq!(query(&fixture, "SELECT count(*) FROM orders"), "2");
+
+    fixture.remove_copy();
+    fixture.settings = None;
+    fixture.start(Some(Mount::Writable));
+    wait_until_listening(&fixture);
+    assert_eq!(
+        query(&fixture, "SHOW wal_level"),
+        "logical",
+        "a kept slot keeps logical WAL"
+    );
+    assert!(
+        fixture.logs().contains(
+            "WARNING: logical replication is off, but replication slots exist: mire_sagas"
+        ),
+        "the start names the kept slot: {}",
+        fixture.logs(),
+    );
 }
 
 #[test]

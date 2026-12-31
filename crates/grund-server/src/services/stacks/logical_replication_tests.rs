@@ -1,6 +1,6 @@
 use super::*;
 
-const SETUP: &str = "GRUND_POSTGRES_LOGICAL_SETUP";
+const SWITCH: &str = "GRUND_POSTGRES_LOGICAL_REPLICATION";
 const WAL_KEEP: &str = "GRUND_POSTGRES_MAX_SLOT_WAL_KEEP_SIZE";
 
 fn expand(settings: &str) -> grund_config::app::spec::AppSpec {
@@ -26,21 +26,25 @@ fn env<'a>(spec: &'a grund_config::app::spec::AppSpec, name: &str) -> Option<&'a
 }
 
 #[test]
-fn a_stack_without_logical_replication_expands_to_the_unchanged_database() {
+fn a_stack_without_logical_replication_expands_to_the_slot_guarded_start() {
     let plain = expand("");
     let off = expand("      settings: {logical_replication: false}\n");
     assert_eq!(off, plain);
-    assert_eq!(env(&plain, SETUP), None);
+    assert_eq!(env(&plain, SWITCH), None);
     assert_eq!(env(&plain, WAL_KEEP), None);
-    let catalogue = grund_domain::app::templates::find("postgres-18").unwrap();
-    assert_eq!(plain.command, catalogue.spec(false).unwrap().command);
+    assert!(plain.command[2].ends_with("eval \"$GRUND_POSTGRES_SERVE\"\n"));
+    assert!(
+        env(&plain, "GRUND_POSTGRES_SERVE")
+            .unwrap()
+            .contains("pg_replslot")
+    );
 }
 
 #[test]
 fn logical_replication_expands_with_a_bounded_slot_wal_limit() {
     let enabled = "      settings: {logical_replication: true}\n";
     let local = expand(enabled);
-    assert!(env(&local, SETUP).unwrap().contains("wal_level=logical"));
+    assert_eq!(env(&local, SWITCH), Some("on"));
     assert_eq!(env(&local, WAL_KEEP), Some("2048"));
     assert!(local.volumes[0].size_gib.is_none());
     let chosen =

@@ -70,7 +70,7 @@ const POSTGRES_COMMAND: &[&str] = &[
     "-ec",
     concat!(
         include_str!("postgres-start.sh"),
-        include_str!("postgres-serve.sh")
+        "exec /usr/local/bin/docker-entrypoint.sh postgres -c 'listen_addresses=*'\n"
     ),
 ];
 
@@ -310,8 +310,6 @@ pub fn resolve(
         Some(&NATS_JETSTREAM)
     } else if key == "clickhouse" && settings.is_some_and(|s| s.admin) {
         Some(&CLICKHOUSE_ADMIN)
-    } else if key == "postgres-18" && settings.is_some_and(|s| s.logical_replication) {
-        Some(&logical::POSTGRES_18_LOGICAL)
     } else {
         find(key)
     }
@@ -425,7 +423,7 @@ impl Template {
         settings: Option<&grund_config::stack::TemplateSettings>,
     ) {
         self.configure_resources(spec);
-        logical::configure(spec, settings);
+        logical::configure(self, spec, settings);
     }
 }
 

@@ -9,6 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use grund_config::{app::spec::EnvVar, stack::TemplateSettings};
 use grund_domain::app::templates::Template;
 use uuid::Uuid;
 
@@ -19,6 +20,7 @@ pub enum Mount {
 
 pub struct Fixture {
     pub template: &'static Template,
+    pub settings: Option<TemplateSettings>,
     pub memory_mib: u64,
     pub address: String,
     directory: PathBuf,
@@ -62,6 +64,7 @@ impl Fixture {
             .expect("create private template test directory");
         let mut fixture = Self {
             template,
+            settings: None,
             memory_mib: spec.memory_mib,
             address: String::new(),
             directory,
@@ -130,7 +133,11 @@ impl Fixture {
     }
 
     pub fn start(&mut self, mount: Option<Mount>) {
-        let spec = self.template.spec(false).expect("template is available");
+        let base = self.template.spec(false).expect("template is available");
+        let mut spec = base.clone();
+        self.template.configure(&mut spec, self.settings.as_ref());
+        let passed =
+            |variable: &EnvVar| variable.value.contains('\n') || !base.env.contains(variable);
         let envfile = self.directory.join("service.env");
         let memory = format!("{}m", spec.memory_mib);
         let cpus = format!("{:.3}", f64::from(spec.cpu_millis) / 1000.0);
@@ -165,10 +172,8 @@ impl Fixture {
         if mount.is_some() {
             args.extend_from_slice(&["--mount", &volume]);
         }
-        for variable in &spec.env {
-            if variable.value.contains('\n') {
-                args.extend_from_slice(&["--env", &variable.name]);
-            }
+        for variable in spec.env.iter().filter(|variable| passed(variable)) {
+            args.extend_from_slice(&["--env", &variable.name]);
         }
         if let Some(entrypoint) = spec.command.first() {
             args.extend_from_slice(&["--entrypoint", entrypoint]);
@@ -177,10 +182,8 @@ impl Fixture {
         args.extend(spec.command.iter().skip(1).map(String::as_str));
         let mut create = Command::new("docker");
         create.args(&args);
-        for variable in &spec.env {
-            if variable.value.contains('\n') {
-                create.env(&variable.name, &variable.value);
-            }
+        for variable in spec.env.iter().filter(|variable| passed(variable)) {
+            create.env(&variable.name, &variable.value);
         }
         self.container = Some(self.successful(
             create.output().expect("create the actual template AppSpec"),
