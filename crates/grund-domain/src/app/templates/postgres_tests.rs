@@ -50,11 +50,20 @@ fn each_postgres_major_is_pinned_and_differs_only_in_image_so_a_service_can_move
 
 #[test]
 fn postgres_initializes_below_the_volume_root_so_a_filesystem_can_have_lost_found() {
-    let spec = find("postgres").unwrap().spec(false).unwrap();
-    let pgdata = spec.env.iter().find(|env| env.name == "PGDATA").unwrap();
-    assert!(
-        pgdata
-            .value
-            .starts_with(&format!("{}/", spec.volumes[0].path))
-    );
+    for key in ["postgres", "postgres-18"] {
+        let template = find(key).unwrap();
+        let spec = template.spec(false).unwrap();
+        let root = template.storage.unwrap().path;
+        assert_eq!(spec.volumes[0].path, root);
+        let pgdata = spec.env.iter().find(|env| env.name == "PGDATA").unwrap();
+        assert_eq!(
+            pgdata.value,
+            format!("{root}/pgdata"),
+            "{key} overrides the image's PGDATA"
+        );
+        assert!(
+            spec.command[2].contains(&format!("\nroot={root}\n")),
+            "{key} chowns its mount"
+        );
+    }
 }

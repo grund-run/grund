@@ -9,7 +9,8 @@ app=${POSTGRES_TEMPLATE_DIR:-$here/../crates/grund-domain/src/app}
 work=$(mktemp -d)
 script="$work/start.sh"
 { cat "$app/postgres-start.sh"; printf 'eval "$GRUND_POSTGRES_SERVE"\n'; } > "$script"
-export POSTGRES_USER=grund POSTGRES_DB=grund PGDATA=${PGDATA:-/var/lib/postgresql/data/pgdata}
+# The template's own PGDATA, not the image's (postgres:18 sets its own).
+export POSTGRES_USER=grund POSTGRES_DB=grund PGDATA=${GRUND_TEST_PGDATA:-/var/lib/postgresql/data/pgdata}
 export POSTGRES_PASSWORD=template-test PGPASSWORD=template-test PGCONNECT_TIMEOUT=2
 mkdir -p "$(dirname "$PGDATA")"
 GRUND_POSTGRES_SERVE=$(cat "$app/postgres-serve.sh")
