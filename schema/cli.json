@@ -1624,6 +1624,41 @@
       "title": "grund.cli.v1.ErrorOutput",
       "type": "object"
     },
+    "grund.cli.v1.ForestConnection": {
+      "additionalProperties": false,
+      "description": "`grund forest connect`: a release token for one organisation and the `forest/generic@1` destination that holds it (grund-docs design/declarative-stacks.md §1). The text output is the `forest destination create` command instead.",
+      "properties": {
+        "environment": {
+          "description": "The Forest environment.",
+          "type": "string"
+        },
+        "expiresAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "grundToken": {
+          "description": "grund_pat_…: the release token, the destination's sensitive grund_token. Shown once.",
+          "type": "string"
+        },
+        "instanceUrl": {
+          "description": "The instance, the destination's instance_url.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The destination's name: grund-<organisation> unless --name.",
+          "type": "string"
+        },
+        "organisation": {
+          "description": "The grund organisation's slug, the destination's grund_org.",
+          "type": "string"
+        },
+        "tokenId": {
+          "type": "string"
+        }
+      },
+      "title": "grund.cli.v1.ForestConnection",
+      "type": "object"
+    },
     "grund.cli.v1.HostInstallation": {
       "additionalProperties": false,
       "description": "Local host installation; no dashboard credential is required.",
@@ -3738,7 +3773,8 @@
           "enum": [
             "TOKEN_SCOPE_UNSPECIFIED",
             "TOKEN_SCOPE_DEPLOY",
-            "TOKEN_SCOPE_FULL"
+            "TOKEN_SCOPE_FULL",
+            "TOKEN_SCOPE_RELEASE"
           ],
           "type": "string"
         },
@@ -12856,6 +12892,114 @@
         "grund.domain.v1.DomainService/RemoveDomain"
       ],
       "summary": "Remove a domain; a verified one is held for a cool-down before another organisation can add it"
+    },
+    {
+      "args": [
+        {
+          "description": "The context: an instance, its credential and organisation. Default: grund context use",
+          "env": "GRUND_CONTEXT",
+          "flag": "--context",
+          "name": "context",
+          "type": "string",
+          "value_name": "NAME"
+        },
+        {
+          "description": "The organisation. Default: grund org use, else the token's, else the only one",
+          "env": "GRUND_ORG",
+          "flag": "--org",
+          "name": "org",
+          "type": "string",
+          "value_name": "SLUG"
+        },
+        {
+          "description": "text (default), json or yaml. JSON goes to stdout, errors as JSON to stderr",
+          "enum": [
+            "text",
+            "json",
+            "yaml"
+          ],
+          "env": "GRUND_OUTPUT",
+          "flag": "--output",
+          "name": "output",
+          "short": "-o",
+          "type": "string",
+          "value_name": "FORMAT"
+        },
+        {
+          "description": "The same as --output json",
+          "flag": "--json",
+          "name": "json",
+          "type": "boolean",
+          "value_name": "JSON"
+        },
+        {
+          "description": "The Forest environment, such as dev or prod",
+          "flag": "--env",
+          "name": "env",
+          "required": true,
+          "type": "string",
+          "value_name": "ENV"
+        },
+        {
+          "description": "The destination's name. Default: grund-<org>",
+          "flag": "--name",
+          "name": "name",
+          "type": "string",
+          "value_name": "NAME"
+        },
+        {
+          "default": "365",
+          "description": "The release token's lifetime",
+          "enum": [
+            "7",
+            "30",
+            "90",
+            "365"
+          ],
+          "flag": "--days",
+          "name": "days",
+          "type": "string",
+          "value_name": "DAYS"
+        },
+        {
+          "description": "The Forest organisation. Default: $FOREST_ORG",
+          "flag": "--forest-org",
+          "name": "forest_org",
+          "type": "string",
+          "value_name": "ORG"
+        },
+        {
+          "description": "Show the request instead of sending it",
+          "flag": "--dry-run",
+          "name": "dry_run",
+          "type": "boolean",
+          "value_name": "DRY_RUN"
+        },
+        {
+          "description": "The provider_url. Default: $GRUND_PROVIDER_URL",
+          "flag": "--provider-url",
+          "name": "provider_url",
+          "type": "string",
+          "value_name": "URL"
+        }
+      ],
+      "audience": "client",
+      "command": "grund forest connect",
+      "destructive": false,
+      "dry_run": true,
+      "examples": [
+        "grund forest connect --org kjuulh-dev --env dev",
+        "grund forest connect --org acme --env prod --forest-org acme --provider-url http://grund-provider:4060"
+      ],
+      "mutates": true,
+      "output": {
+        "$ref": "#/$defs/grund.cli.v1.ForestConnection"
+      },
+      "path": "forest connect",
+      "rpcs": [
+        "grund.token.v1.TokenService/CreateToken"
+      ],
+      "summary": "Make a release token for --org and print the forest destination create command that holds it"
     },
     {
       "args": [

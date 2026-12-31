@@ -1027,6 +1027,15 @@ pub const LEAVES: &[Leaf] = &[
         ],
         &["grund auth token revoke ci-deploy --yes"],
     ),
+    write(
+        "forest connect",
+        "grund.cli.v1.ForestConnection",
+        &["grund.token.v1.TokenService/CreateToken"],
+        &[
+            "grund forest connect --org kjuulh-dev --env dev",
+            "grund forest connect --org acme --env prod --forest-org acme --provider-url http://grund-provider:4060",
+        ],
+    ),
     read(
         "registry list",
         "grund.registry.v1.ListRegistryLoginsResponse",

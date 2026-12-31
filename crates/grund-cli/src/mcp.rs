@@ -6,7 +6,8 @@
 //! like the flag, so a client sees and confirms them.
 //!
 //! Not tools: `login` and `logout` (a person signs in, in a terminal),
-//! `mcp` and `skill`.
+//! `forest connect` (a person hands its release token to Forest; an agent
+//! never holds it), `mcp` and `skill`.
 
 use clap::{Arg, Parser};
 use serde_json::{Map, Value, json};
@@ -33,6 +34,21 @@ pub struct Tool {
     pub leaf: &'static meta::Leaf,
 }
 
+/// Client commands a person runs, never served as tools.
+pub const NOT_TOOLS: &[&str] = &[
+    "auth login",
+    "auth logout",
+    "context use",
+    "context rename",
+    "context remove",
+    "forest connect",
+    "api",
+    "completion",
+    "mcp",
+    "up",
+    "stack run",
+];
+
 /// The tools: one per client command but those a person runs.
 pub fn tools(root: &clap::Command) -> Vec<Tool> {
     describe::leaves(root)
@@ -40,19 +56,7 @@ pub fn tools(root: &clap::Command) -> Vec<Tool> {
         .filter(|(path, _, _)| {
             describe::is_client(path)
                 && !path.starts_with("operator ")
-                && !matches!(
-                    path.as_str(),
-                    "auth login"
-                        | "auth logout"
-                        | "context use"
-                        | "context rename"
-                        | "context remove"
-                        | "api"
-                        | "completion"
-                        | "mcp"
-                        | "up"
-                        | "stack run"
-                )
+                && !NOT_TOOLS.contains(&path.as_str())
                 && !path.starts_with("skill")
         })
         .filter_map(|(path, command, args)| {
@@ -374,5 +378,20 @@ mod tests {
         let response = handle(&root, "test", &request).await.unwrap();
         assert_eq!(response["result"]["isError"], true);
         assert!(response.to_string().contains("takes no argument follow"));
+    }
+
+    #[test]
+    fn forest_connect_is_not_a_tool() {
+        let root = Standalone::command();
+        assert!(
+            tools(&root)
+                .iter()
+                .all(|tool| tool.path != "forest connect")
+        );
+        assert!(
+            tools(&root)
+                .iter()
+                .any(|tool| tool.path == "auth token list")
+        );
     }
 }

@@ -8,6 +8,7 @@ pub mod auth;
 pub mod bundle;
 pub mod contexts;
 pub mod domains;
+pub mod forest;
 pub mod here;
 pub mod machines;
 pub mod members;
@@ -50,6 +51,7 @@ pub const CLIENT_NOUNS: &[&str] = &[
     "volume",
     "machine",
     "domain",
+    "forest",
     "member",
     "notification",
     "registry",
@@ -96,6 +98,8 @@ pub enum Command {
     Machine(machines::MachinesCommand),
     #[command(about = "Your own web addresses")]
     Domain(domains::DomainsCommand),
+    #[command(about = "Connect an organisation to Forest releases")]
+    Forest(forest::ForestCommand),
     #[command(about = "Who is in the organisation")]
     Member(members::MembersCommand),
     #[command(about = "What needs your attention")]
@@ -145,6 +149,7 @@ impl Command {
             Command::Volume(c) => &c.global,
             Command::Machine(c) => &c.global,
             Command::Domain(c) => &c.global,
+            Command::Forest(c) => &c.global,
             Command::Member(c) => &c.global,
             Command::Notification(c) => &c.global,
             Command::Registry(c) => &c.global,
@@ -174,21 +179,7 @@ pub async fn execute(
         Command::Update(args) => system_update::update(ctx, args).await?,
         Command::Doctor(_) => here::doctor(ctx).await?,
         Command::Bundle(command) => bundle::run(ctx, command.action).await?,
-        Command::Server(command) => match command.action {
-            server::ServerAction::Install(args) => {
-                system::install(ctx, args.into_install()).await?
-            }
-            server::ServerAction::Update(args) => {
-                system_update::update(ctx, args.into_update()).await?
-            }
-            server::ServerAction::Uninstall(args) => {
-                system::uninstall(ctx, args.into_uninstall()).await?
-            }
-            server::ServerAction::Status => server::status().await?,
-            server::ServerAction::Doctor => server::doctor().await?,
-            server::ServerAction::SetupLink => server::setup_link().await?,
-            server::ServerAction::Rollout { action } => server::rollout(action).await?,
-        },
+        Command::Server(command) => server::run(ctx, command.action).await?,
         Command::Auth(command) => match command.action {
             auth::AuthAction::Login(args) => auth::login(ctx, args, revision).await?,
             auth::AuthAction::Logout => auth::logout(ctx).await?,
@@ -229,6 +220,7 @@ pub async fn execute(
         Command::Volume(command) => volumes::run(ctx, command.action).await?,
         Command::Machine(command) => machines::run(ctx, command.action).await?,
         Command::Domain(command) => domains::run(ctx, command).await?,
+        Command::Forest(command) => forest::run(ctx, command.action).await?,
         Command::Member(command) => members::run_members(ctx, command.action).await?,
         Command::Notification(command) => notifications::run(ctx, command).await?,
         Command::Registry(command) => registries::run(ctx, command.action).await?,

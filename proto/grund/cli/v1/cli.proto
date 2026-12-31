@@ -177,6 +177,26 @@ message MachineAdded {
   grund.machine.v1.Machine machine = 5;
 }
 
+// `grund forest connect`: a release token for one organisation and the
+// `forest/generic@1` destination that holds it (grund-docs
+// design/declarative-stacks.md §1). The text output is the
+// `forest destination create` command instead.
+message ForestConnection {
+  // The grund organisation's slug, the destination's grund_org.
+  string organisation = 1;
+  // The Forest environment.
+  string environment = 2;
+  // The destination's name: grund-<organisation> unless --name.
+  string name = 3;
+  // The instance, the destination's instance_url.
+  string instance_url = 4;
+  string token_id = 5;
+  google.protobuf.Timestamp expires_at = 6;
+  // grund_pat_…: the release token, the destination's sensitive grund_token.
+  // Shown once.
+  string grund_token = 7;
+}
+
 // `grund app status`.
 message AppStatus {
   string app = 1;

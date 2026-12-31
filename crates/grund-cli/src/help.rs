@@ -5,7 +5,10 @@
 
 /// The groups, in order, and the commands each lists when the tree has them.
 pub const GROUPS: &[(&str, &[&str])] = &[
-    ("APPS", &["app", "stack", "volume", "domain", "registry"]),
+    (
+        "APPS",
+        &["app", "stack", "volume", "domain", "registry", "forest"],
+    ),
     ("MACHINES", &["machine"]),
     ("ORGANISATION", &["org", "member", "notification"]),
     (

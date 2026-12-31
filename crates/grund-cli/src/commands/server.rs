@@ -12,9 +12,9 @@ use crate::{
     commands::{
         Noun,
         system::{self, InstallArgs, ROOT, Scope, UninstallArgs, release},
-        system_update::UpdateArgs,
+        system_update::{self, UpdateArgs},
     },
-    context::Global,
+    context::{Ctx, Global},
     error::{CliError, CliResult, Code},
     output::Output,
 };
@@ -109,6 +109,19 @@ fn refused(what: &str, output: &std::process::Output) -> CliError {
         format!("the dashboard's {what} exited with {}", output.status),
     )
     .hint("sudo grund server status; sudo docker compose --project-directory /opt/grund logs grund")
+}
+
+/// Runs a `grund server` verb.
+pub async fn run(ctx: &Ctx, action: ServerAction) -> CliResult<Output> {
+    match action {
+        ServerAction::Install(args) => system::install(ctx, args.into_install()).await,
+        ServerAction::Update(args) => system_update::update(ctx, args.into_update()).await,
+        ServerAction::Uninstall(args) => system::uninstall(ctx, args.into_uninstall()).await,
+        ServerAction::Status => status().await,
+        ServerAction::Doctor => doctor().await,
+        ServerAction::SetupLink => setup_link().await,
+        ServerAction::Rollout { action } => rollout(action).await,
+    }
 }
 
 /// Runs `grund server status`.
