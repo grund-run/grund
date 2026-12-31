@@ -1174,6 +1174,28 @@ its login; removing it makes pulls from that host anonymous again. An
 organisation holds logins for at most 20 hosts. Without a login, a private
 image is refused when you deploy, with a message that names the host.
 
+### Organisation secrets
+
+An owner or admin stores secrets once for the whole organisation, under
+Organisation, Secrets, or with `grund secret set NAME --org ORG` (the value
+on stdin or `--from-file PATH`, never an argument). A stack service's
+`secrets: {VAR: name}` takes its backing app's own secret of that name
+first, else the organisation's, so a new stack needs no launch values for
+them; a name neither has is refused before anything is created. Each
+release pins the version it took; setting a new value adds a version that
+the next release pins, and a rollback takes the newest. Members list names,
+versions and who set them; nobody reads a value back. A secret a live
+release uses can be neither renamed nor deleted, and `grund secret prune`
+keeps its pinned versions. Sets, renames, deletions, prunes and references
+are audited without values.
+
+Values are envelope-encrypted: a data key per version, wrapped by a
+key-encryption key derived from the instance key (`GRUND_SECRET_KEY` or
+`GRUND_SECRET_KEY_FILE`), the key that already seals app secrets, so there is
+nothing new to configure and the database never holds it. Each row records
+the fingerprint of the key that wrapped it; under a different instance key it
+refuses to open rather than reading garbage.
+
 ## Layout
 
 ```
