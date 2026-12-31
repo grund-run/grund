@@ -5,6 +5,7 @@
 //! is served, and both are idempotent and serialised by advisory locks, so
 //! replicas starting together are safe.
 
+pub mod account_removal;
 pub mod accounts;
 pub mod agent_updates;
 pub mod agents;
@@ -34,6 +35,7 @@ pub mod outbox;
 pub mod projections;
 pub mod registry_credentials;
 pub mod relays;
+pub mod removed;
 #[cfg(test)]
 mod run_fixtures;
 pub mod run_secret_pins;

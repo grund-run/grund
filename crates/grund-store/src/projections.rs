@@ -79,6 +79,9 @@ pub async fn apply_account(
                 }
             }
         }
+        AccountEvent::Removed { .. } => {
+            crate::removed::apply_account(connection, account_id, version).await?;
+        }
         AccountEvent::PasswordChanged { .. } | AccountEvent::IdentityLinked { .. } => {
             sqlx::query(
                 "UPDATE grund_accounts SET stream_version = $2 WHERE account_id = $1 AND stream_version < $2",
@@ -356,6 +359,9 @@ pub async fn apply_organisation(
                 .bind(organisation_id)
                 .execute(&mut *connection)
                 .await?;
+        }
+        OrganisationEvent::Removed { removed_at } => {
+            crate::removed::apply_organisation(connection, organisation_id, *removed_at).await?;
         }
         OrganisationEvent::InvitationIssued { .. } => {}
         OrganisationEvent::InvitationWithdrawn { invitation_id, .. }

@@ -180,6 +180,8 @@ pub enum OrganisationEvent {
         deleted_by: Uuid,
         deleted_at: DateTime<Utc>,
     },
+    /// Removed with its sole owner's account; its slug is free again.
+    Removed { removed_at: DateTime<Utc> },
 }
 
 /// A member and their role.
@@ -335,7 +337,7 @@ impl mire::Aggregate for Organisation {
             OrganisationEvent::DeletionCancelled { .. } => {
                 self.pending_deletion = None;
             }
-            OrganisationEvent::Deleted { .. } => {
+            OrganisationEvent::Deleted { .. } | OrganisationEvent::Removed { .. } => {
                 self.deleted = true;
                 self.pending_deletion = None;
                 self.members.clear();
@@ -439,6 +441,8 @@ pub enum OrganisationCommand {
     /// once billing has allowed the pending request. Nothing if that request
     /// is no longer pending.
     Delete { request_id: Uuid, at: DateTime<Utc> },
+    /// Removes a personal organisation with its sole owner's account.
+    Remove { owner: Uuid, at: DateTime<Utc> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -519,6 +523,9 @@ impl mire::Command for OrganisationCommand {
         };
         match self {
             OrganisationCommand::Create { .. } => unreachable!("handled above"),
+            OrganisationCommand::Remove { owner, at } => {
+                Ok(crate::removal::remove_organisation(organisation, owner, at))
+            }
             OrganisationCommand::Invite {
                 actor,
                 invitation_id,

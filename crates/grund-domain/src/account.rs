@@ -54,6 +54,12 @@ pub enum AccountEvent {
         identity_id: Uuid,
         linked_at: DateTime<Utc>,
     },
+    /// Removed, unconfirmed after the sign-up TTL or by the operator; its
+    /// username is free again.
+    Removed {
+        reason: crate::removal::Removal,
+        removed_at: DateTime<Utc>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +67,7 @@ pub enum AccountStatus {
     #[default]
     NonExistent,
     Active,
+    Removed,
 }
 
 /// What `apply` builds. It is also the snapshot, taken every 100 events:
@@ -111,6 +118,7 @@ impl mire::Aggregate for Account {
             AccountEvent::PasswordChanged { .. } => {
                 self.password_changes = self.password_changes.saturating_add(1);
             }
+            AccountEvent::Removed { .. } => self.status = AccountStatus::Removed,
             AccountEvent::IdentityLinked {
                 provider,
                 identity_id,
@@ -157,6 +165,12 @@ pub enum AccountCommand {
         identity_id: Uuid,
         at: DateTime<Utc>,
     },
+    /// Removes the account; for [`crate::removal::Removal::Unconfirmed`],
+    /// nothing if its address was confirmed.
+    Remove {
+        reason: crate::removal::Removal,
+        at: DateTime<Utc>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -192,6 +206,9 @@ impl mire::Command for AccountCommand {
                 }])
             }
             _ if !exists => Err(AccountError::NotFound),
+            AccountCommand::Remove { reason, at } => {
+                Ok(crate::removal::remove_account(account, reason, at))
+            }
             AccountCommand::VerifyEmail { email_digest, at } => {
                 if account.verified_email_digest.as_deref() == Some(email_digest.as_str()) {
                     return Ok(vec![]);

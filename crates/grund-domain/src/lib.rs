@@ -15,6 +15,7 @@ pub mod domain_coverage;
 pub mod machine;
 
 pub mod organisation;
+pub mod removal;
 pub mod run;
 pub mod stack;
 pub mod volume;
