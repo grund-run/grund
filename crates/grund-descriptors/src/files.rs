@@ -17,6 +17,7 @@ pub const FILES: &[&str] = &[
     "grund/notification/v1/notification.proto",
     "grund/organisation/v1/organisation.proto",
     "grund/registry/v1/registry.proto",
+    "grund/secret/v1/secret.proto",
     "grund/relay/v1/relay.proto",
     "grund/stack/v1/stack.proto",
     "grund/run/v1/run.proto",

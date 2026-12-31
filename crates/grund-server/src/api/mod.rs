@@ -33,7 +33,8 @@
 //! A token of scope `full` also calls those marked
 //! [`Requirement::SessionOrFullToken`]: app deletion and restoration, volume
 //! attach/detach/delete/restore, backup configuration and key export, machines,
-//! custom domains, members, invitations and registry logins.
+//! custom domains, members, invitations, registry logins and organisation
+//! secrets.
 //! Everything else stays
 //! session-only: the account and its sessions, creating, renaming and
 //! deleting organisations, and tokens. A token acts
@@ -57,6 +58,9 @@ pub mod registry;
 pub mod relay_access;
 pub mod relay_enrollment;
 pub mod run;
+pub mod secret;
+pub mod secret_answers;
+pub mod secret_route;
 pub mod stack;
 pub mod token;
 pub mod token_reach;
@@ -92,6 +96,7 @@ use grund_proto::grund::{
     registry::v1::REGISTRY_SERVICE_SERVICE_NAME,
     relay::v1::RELAY_ENROLLMENT_SERVICE_SERVICE_NAME,
     run::v1::RUN_SERVICE_SERVICE_NAME,
+    secret::v1::SECRET_SERVICE_SERVICE_NAME,
     stack::v1::STACK_SERVICE_SERVICE_NAME,
     token::v1::TOKEN_SERVICE_SERVICE_NAME,
 };
@@ -638,6 +643,26 @@ pub const AUTHORIZATION: &[(&str, Requirement)] = &[
         Requirement::SessionOrFullToken,
     ),
     (
+        "/grund.secret.v1.SecretService/ListSecrets",
+        Requirement::SessionOrFullToken,
+    ),
+    (
+        "/grund.secret.v1.SecretService/SetSecret",
+        Requirement::SessionOrFullToken,
+    ),
+    (
+        "/grund.secret.v1.SecretService/RenameSecret",
+        Requirement::SessionOrFullToken,
+    ),
+    (
+        "/grund.secret.v1.SecretService/DeleteSecret",
+        Requirement::SessionOrFullToken,
+    ),
+    (
+        "/grund.secret.v1.SecretService/PruneSecret",
+        Requirement::SessionOrFullToken,
+    ),
+    (
         "/grund.login.v1.DeviceLoginService/StartDeviceLogin",
         Requirement::Public,
     ),
@@ -719,6 +744,10 @@ pub fn router(state: State) -> axum::Router {
         .route_service(
             &format!("/{REGISTRY_SERVICE_SERVICE_NAME}/{{method}}"),
             registry_service(state.clone()),
+        )
+        .route_service(
+            &format!("/{SECRET_SERVICE_SERVICE_NAME}/{{method}}"),
+            secret_route::secret_service(state.clone()),
         )
         .merge(
             extension_services
@@ -2657,6 +2686,7 @@ mod tests {
             "/grund.domain.v1.DomainService/ConfigureAppDomain",
             "/grund.domain.v1.DomainService/SetAppSubdomain",
             "/grund.registry.v1.RegistryService/SetRegistryLogin",
+            "/grund.secret.v1.SecretService/SetSecret",
         ] {
             assert!(for_full.contains(required), "{required}");
         }
@@ -2872,6 +2902,7 @@ mod tests {
             .add_service(Arc::new(UnusedNotifications))
             .add_service(Arc::new(UnusedTokens))
             .add_service(Arc::new(UnusedRegistries))
+            .add_service(Arc::new(super::secret::UnusedSecrets))
             .add_service(Arc::new(UnusedLogins));
         let served: BTreeSet<String> = router
             .methods()
