@@ -9,6 +9,7 @@ fn keystone() -> ReleaseOwner {
         destination: "grund-kjuulh-dev".into(),
         release: "r-17".into(),
         commit: "abc123".into(),
+        prune: true,
     }
 }
 

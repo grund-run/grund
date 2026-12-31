@@ -8,6 +8,7 @@ mod apply;
 pub mod managed;
 pub mod owner;
 pub mod placement;
+pub mod prune;
 #[cfg(test)]
 mod tests;
 
@@ -58,8 +59,8 @@ pub struct Release<'a> {
 }
 
 impl Release<'_> {
-    fn unchanged(&self, view: &StackView) -> bool {
-        view.yaml == self.yaml
+    fn unchanged(&self, view: &StackView, yaml: &str) -> bool {
+        view.yaml == yaml
             && self.service.is_none()
             && self.refresh.is_none()
             && self.secrets.is_empty()
@@ -71,15 +72,15 @@ impl Release<'_> {
         state: &State,
         key: &str,
         expected: Option<i64>,
+        (yaml, removals): (&str, Vec<String>),
     ) -> Result<StackView, Error> {
         let secrets = self.secrets.clone();
-        let removals = self.confirmed_removals.clone();
         state
             .stacks()
             .deploy(
                 self.actor,
                 self.org,
-                self.yaml,
+                yaml,
                 self.service,
                 self.refresh,
                 expected,

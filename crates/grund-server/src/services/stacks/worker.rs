@@ -171,10 +171,7 @@ impl Stacks {
                 store::gate(work.sql(), org, id, &name, false, true, Some(op.id)).await?;
                 op.step = Step::Stopping;
             } else if work.load_app(service.app_id).await?.replicas.is_empty() {
-                let deadline = now
-                    + Duration::from_std(self.state.config.volume_delete_window)
-                        .map_err(anyhow::Error::from)?;
-                self.delete_child(&mut work, org, service.app_id, now, deadline)
+                self.retire(&mut work, org, id, &name, service.app_id, now)
                     .await?;
                 op.cursor += 1;
                 op.step = Step::Pending;
@@ -546,7 +543,7 @@ impl Stacks {
         Ok(())
     }
 
-    async fn delete_child(
+    pub(super) async fn delete_child(
         &self,
         work: &mut Work<'_>,
         org: Uuid,

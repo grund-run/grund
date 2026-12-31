@@ -229,6 +229,14 @@ pub const AUTHORIZATION: &[(&str, Requirement)] = &[
         Requirement::SessionOrToken,
     ),
     (
+        "/grund.stack.v1.StackService/PruneStacks",
+        Requirement::SessionOrToken,
+    ),
+    (
+        "/grund.stack.v1.StackService/PurgeOrphan",
+        Requirement::SessionOrToken,
+    ),
+    (
         "/grund.account.v1.AccountService/GetViewer",
         Requirement::Session,
     ),
@@ -2468,6 +2476,20 @@ mod tests {
         ) -> ServiceResult<stack_proto::RestoreStackResponse> {
             unreachable!()
         }
+        async fn prune_stacks(
+            &self,
+            _: RequestContext,
+            _: ServiceRequest<'_, stack_proto::PruneStacksRequest>,
+        ) -> ServiceResult<stack_proto::PruneStacksResponse> {
+            unreachable!()
+        }
+        async fn purge_orphan(
+            &self,
+            _: RequestContext,
+            _: ServiceRequest<'_, stack_proto::PurgeOrphanRequest>,
+        ) -> ServiceResult<stack_proto::PurgeOrphanResponse> {
+            unreachable!()
+        }
     }
 
     fn context(path: &str, callers: &[&str]) -> RequestContext {
@@ -2574,6 +2596,8 @@ mod tests {
                 "RollbackStack",
                 "DeleteStack",
                 "RestoreStack",
+                "PruneStacks",
+                "PurgeOrphan",
             ]
             .into_iter()
             .map(|m| format!("/grund.stack.v1.StackService/{m}").leak() as &str),

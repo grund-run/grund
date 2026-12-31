@@ -858,6 +858,9 @@
           "maxItems": 8,
           "type": "array"
         },
+        "prune": {
+          "type": "boolean"
+        },
         "release": {
           "anyOf": [
             {

@@ -14,6 +14,7 @@ fn keystone() -> Owner {
         release_name: "r-17".into(),
         commit_sha: "abc123".into(),
         adopted: false,
+        prune: true,
     }
 }
 

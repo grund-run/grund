@@ -3562,6 +3562,37 @@
       "title": "grund.stack.v1.ListStacksResponse",
       "type": "object"
     },
+    "grund.stack.v1.PruneStacksResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "deleted": {
+          "description": "Stacks this call deleted, or that a prune already deleted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "kept": {
+          "description": "Stacks missing from the inventory but released with prune: false.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "title": "grund.stack.v1.PruneStacksResponse",
+      "type": "object"
+    },
+    "grund.stack.v1.PurgeOrphanResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "stack": {
+          "$ref": "#/$defs/grund.stack.v1.Stack"
+        }
+      },
+      "title": "grund.stack.v1.PurgeOrphanResponse",
+      "type": "object"
+    },
     "grund.stack.v1.RestartStackResponse": {
       "additionalProperties": false,
       "properties": {
@@ -3662,6 +3693,14 @@
         "machineId": {
           "type": "string"
         },
+        "managed": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/grund.stack.v1.StackOwner"
+            }
+          ],
+          "description": "Set when a declarative release owns the stack; the next release overwrites dashboard edits."
+        },
         "name": {
           "type": "string"
         },
@@ -3702,6 +3741,37 @@
       "title": "grund.stack.v1.Stack",
       "type": "object"
     },
+    "grund.stack.v1.StackOwner": {
+      "additionalProperties": false,
+      "description": "The Forest release a declarative deploy comes from. The first release records (forest_organisation, project, destination) as the stack's owner; releases from another owner are refused.",
+      "properties": {
+        "commit": {
+          "type": "string"
+        },
+        "destination": {
+          "type": "string"
+        },
+        "forestOrganisation": {
+          "type": "string"
+        },
+        "organisation": {
+          "description": "The organisation the artifact names, if any; it must be the token's.",
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "prune": {
+          "description": "Whether the stack is deleted once it leaves the destination's inventory; default true.",
+          "type": "boolean"
+        },
+        "release": {
+          "type": "string"
+        }
+      },
+      "title": "grund.stack.v1.StackOwner",
+      "type": "object"
+    },
     "grund.stack.v1.Volume": {
       "additionalProperties": false,
       "description": "Actual organisation-scoped owned data; no provider identifiers or credentials.",
@@ -3711,6 +3781,10 @@
         },
         "appName": {
           "type": "string"
+        },
+        "orphaned": {
+          "description": "Retained from a service removed from a managed stack and kept, without a purge deadline, until an owner purges it (PurgeOrphan) or a release adds the service back.",
+          "type": "boolean"
         },
         "purgeAfter": {
           "description": "Scheduled purge deadline, if any; expiry does not prove physical erasure.",
@@ -10196,6 +10270,185 @@
         "grund.stack.v1.StackService/DeleteStack"
       ],
       "summary": "Stop every service; retained volumes remain recoverable"
+    },
+    {
+      "args": [
+        {
+          "description": "The context: an instance, its credential and organisation. Default: grund context use",
+          "env": "GRUND_CONTEXT",
+          "flag": "--context",
+          "name": "context",
+          "type": "string",
+          "value_name": "NAME"
+        },
+        {
+          "description": "The organisation. Default: grund org use, else the token's, else the only one",
+          "env": "GRUND_ORG",
+          "flag": "--org",
+          "name": "org",
+          "type": "string",
+          "value_name": "SLUG"
+        },
+        {
+          "description": "text (default), json or yaml. JSON goes to stdout, errors as JSON to stderr",
+          "enum": [
+            "text",
+            "json",
+            "yaml"
+          ],
+          "env": "GRUND_OUTPUT",
+          "flag": "--output",
+          "name": "output",
+          "short": "-o",
+          "type": "string",
+          "value_name": "FORMAT"
+        },
+        {
+          "description": "The same as --output json",
+          "flag": "--json",
+          "name": "json",
+          "type": "boolean",
+          "value_name": "JSON"
+        },
+        {
+          "description": "The Forest project that owns the stacks",
+          "flag": "--owner",
+          "name": "owner",
+          "required": true,
+          "type": "string",
+          "value_name": "PROJECT"
+        },
+        {
+          "description": "The Forest destination it deploys them to",
+          "flag": "--destination",
+          "name": "destination",
+          "required": true,
+          "type": "string",
+          "value_name": "DESTINATION"
+        },
+        {
+          "description": "Only this Forest organisation's project; default any",
+          "flag": "--forest-org",
+          "name": "forest_org",
+          "type": "string",
+          "value_name": "ORG"
+        },
+        {
+          "description": "Do not ask; required without an interactive terminal",
+          "flag": "--yes",
+          "name": "yes",
+          "type": "boolean",
+          "value_name": "YES"
+        },
+        {
+          "description": "Show the request without sending it",
+          "flag": "--dry-run",
+          "name": "dry_run",
+          "type": "boolean",
+          "value_name": "DRY_RUN"
+        }
+      ],
+      "audience": "client",
+      "command": "grund stack prune",
+      "destructive": true,
+      "dry_run": true,
+      "examples": [
+        "grund stack prune --owner keystone --destination grund-kjuulh-dev --yes"
+      ],
+      "mutates": true,
+      "output": {
+        "$ref": "#/$defs/grund.stack.v1.PruneStacksResponse"
+      },
+      "path": "stack prune",
+      "rpcs": [
+        "grund.stack.v1.StackService/PruneStacks"
+      ],
+      "summary": "Delete every stack a Forest project deploys to a destination; volumes stay recoverable"
+    },
+    {
+      "args": [
+        {
+          "description": "The context: an instance, its credential and organisation. Default: grund context use",
+          "env": "GRUND_CONTEXT",
+          "flag": "--context",
+          "name": "context",
+          "type": "string",
+          "value_name": "NAME"
+        },
+        {
+          "description": "The organisation. Default: grund org use, else the token's, else the only one",
+          "env": "GRUND_ORG",
+          "flag": "--org",
+          "name": "org",
+          "type": "string",
+          "value_name": "SLUG"
+        },
+        {
+          "description": "text (default), json or yaml. JSON goes to stdout, errors as JSON to stderr",
+          "enum": [
+            "text",
+            "json",
+            "yaml"
+          ],
+          "env": "GRUND_OUTPUT",
+          "flag": "--output",
+          "name": "output",
+          "short": "-o",
+          "type": "string",
+          "value_name": "FORMAT"
+        },
+        {
+          "description": "The same as --output json",
+          "flag": "--json",
+          "name": "json",
+          "type": "boolean",
+          "value_name": "JSON"
+        },
+        {
+          "name": "stack",
+          "positional": true,
+          "required": true,
+          "type": "string",
+          "value_name": "STACK"
+        },
+        {
+          "name": "service",
+          "positional": true,
+          "required": true,
+          "type": "string",
+          "value_name": "SERVICE"
+        },
+        {
+          "description": "Do not ask; required without an interactive terminal",
+          "flag": "--yes",
+          "name": "yes",
+          "type": "boolean",
+          "value_name": "YES"
+        },
+        {
+          "description": "Show the request without sending it",
+          "flag": "--dry-run",
+          "name": "dry_run",
+          "type": "boolean",
+          "value_name": "DRY_RUN"
+        }
+      ],
+      "audience": "client",
+      "command": "grund stack purge-orphan",
+      "destructive": true,
+      "dry_run": true,
+      "examples": [
+        "grund stack purge-orphan shop db --yes"
+      ],
+      "mutates": true,
+      "output": {
+        "$ref": "#/$defs/grund.stack.v1.PurgeOrphanResponse"
+      },
+      "path": "stack purge-orphan",
+      "rpcs": [
+        "grund.stack.v1.StackService/PurgeOrphan"
+      ],
+      "summary": "Erase an orphaned service's app and volumes, kept since it left a managed stack"
     },
     {
       "args": [

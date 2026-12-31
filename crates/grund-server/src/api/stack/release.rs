@@ -40,7 +40,7 @@ pub(super) fn agree(
     chosen.ok_or_else(|| ConnectError::invalid_argument("organisation is required"))
 }
 
-fn refused(error: ReleaseError) -> ConnectError {
+pub(super) fn refused(error: ReleaseError) -> ConnectError {
     match error {
         ReleaseError::Stack(error) => failed(error),
         ReleaseError::Invalid(message) => ConnectError::invalid_argument(message),
@@ -56,6 +56,7 @@ fn owner(message: &proto::StackOwner) -> ReleaseOwner {
         destination: message.destination.clone(),
         release: message.release.clone(),
         commit: message.commit.clone(),
+        prune: message.prune.unwrap_or(true),
     }
 }
 

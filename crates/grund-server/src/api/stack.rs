@@ -24,6 +24,7 @@ use crate::{
 };
 
 mod managed;
+mod prune;
 mod release;
 
 pub struct StackApi {
@@ -113,6 +114,7 @@ fn volume_intent(view: crate::services::stacks::VolumeIntent) -> proto::VolumeIn
 }
 
 fn volume(view: VolumeView) -> proto::Volume {
+    let orphaned = crate::services::stacks::orphans::orphaned(&view);
     proto::Volume {
         service: view.service,
         app_id: view.app_id.to_string(),
@@ -121,6 +123,7 @@ fn volume(view: VolumeView) -> proto::Volume {
         storage: MessageField::from(volume_intent(view.storage)),
         status: view.status,
         retained: view.retained,
+        orphaned,
         purge_after: view
             .purge_after
             .map(|at| {
@@ -470,6 +473,22 @@ impl StackService for StackApi {
             stack: MessageField::from(stack(view)),
             ..Default::default()
         })
+    }
+
+    async fn prune_stacks(
+        &self,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, PruneStacksRequest>,
+    ) -> ServiceResult<PruneStacksResponse> {
+        prune::prune_stacks(self, ctx, owned(&*request)?).await
+    }
+
+    async fn purge_orphan(
+        &self,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, PurgeOrphanRequest>,
+    ) -> ServiceResult<PurgeOrphanResponse> {
+        prune::purge_orphan(self, ctx, &owned(&*request)?).await
     }
 
     async fn restore_stack(

@@ -15,6 +15,7 @@ use crate::app::spec::{AppSettings, AppSpec, SpecError};
 
 mod graph;
 pub mod hosts;
+pub mod keep;
 mod public;
 
 pub mod settings;
@@ -141,6 +142,9 @@ pub struct Service {
     pub depends_on: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restart: Option<Restart>,
+    /// `false` keeps the service when a declarative release's file omits it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prune: Option<bool>,
     #[serde(flatten)]
     pub app: FileApp,
 }
@@ -161,6 +165,7 @@ struct ServiceInput {
     #[serde(default)]
     depends_on: Vec<String>,
     restart: Option<Restart>,
+    prune: Option<bool>,
     #[serde(default)]
     ports: Option<Vec<PrivatePort>>,
     #[serde(default, rename = "machines", deserialize_with = "forbidden")]
@@ -233,6 +238,7 @@ impl<'de> Deserialize<'de> for Service {
             data_volume: input.data_volume,
             depends_on: input.depends_on,
             restart: input.restart,
+            prune: input.prune,
             app,
         })
     }
@@ -265,6 +271,7 @@ impl JsonSchema for Service {
                 serde_json::json!({"type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"}),
             );
             properties.insert("depends_on".into(), serde_json::json!({"type": "array", "maxItems": 9, "uniqueItems": true, "items": {"type": "string"}}));
+            properties.insert("prune".into(), serde_json::json!({"type": "boolean"}));
             properties.insert(
                 "restart".into(),
                 serde_json::json!({"type": "string", "enum": ["rolling", "exclusive"]}),

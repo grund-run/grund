@@ -20,6 +20,8 @@ use crate::{
 
 use super::app_telemetry::{self, LogOptions, LogsArgs, MetricOptions, MetricsArgs};
 
+mod prune;
+
 const SERVICE: &str = "grund.stack.v1.StackService";
 const MAX_FILE_BYTES: u64 = grund_config::stack::MAX_FILE_BYTES as u64;
 const MAX_SECRET_INPUT_BYTES: u64 = 512 * 1024;
@@ -113,6 +115,14 @@ pub enum StacksAction {
         #[command(flatten)]
         mutation: Mutation,
     },
+    #[command(
+        about = "Delete every stack a Forest project deploys to a destination; volumes stay recoverable"
+    )]
+    Prune(prune::PruneArgs),
+    #[command(
+        about = "Erase an orphaned service's app and volumes, kept since it left a managed stack"
+    )]
+    PurgeOrphan(prune::PurgeOrphanArgs),
     #[command(about = "Restore a deleted stack and its retained data before expiry")]
     Restore {
         #[arg(value_name = "STACK")]
@@ -452,6 +462,8 @@ pub async fn run(ctx: &Ctx, action: StacksAction) -> CliResult<Output> {
             Ok(Output::table(answer, "/stacks", LIST_COLUMNS))
         }
         StacksAction::Status { stack } => Ok(Output::fields(get(&api, &org, &stack).await?)),
+        StacksAction::Prune(args) => prune::prune(ctx, &api, &org, args).await,
+        StacksAction::PurgeOrphan(args) => prune::purge_orphan(ctx, &api, &org, args).await,
         StacksAction::Logs {
             stack,
             service,

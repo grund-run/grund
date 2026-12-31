@@ -1,4 +1,4 @@
-use grund_config::stack;
+use grund_config::stack::{self, keep};
 use grund_store::stack_owners;
 
 use super::{Release, ReleaseError, owner_of, placement};
@@ -19,7 +19,8 @@ pub(super) async fn replay(
         return Ok(None);
     };
     let view: StackView = serde_json::from_value(stored).map_err(anyhow::Error::from)?;
-    if view.yaml != release.yaml {
+    let planned = keep::plan(&view.yaml, release.yaml).map(|plan| plan.yaml);
+    if planned.ok().as_deref() != Some(view.yaml.as_str()) {
         return Err(Error::IdempotencyConflict.into());
     }
     owned(state, release, &view).await?;
@@ -43,11 +44,18 @@ pub(super) async fn update(
     current: StackView,
 ) -> Result<(StackView, bool), ReleaseError> {
     let adopted = owned(state, release, &current).await?.is_none();
-    if release.unchanged(&current) {
+    let plan = keep::plan(&current.yaml, release.yaml).map_err(Error::from)?;
+    if release.unchanged(&current, &plan.yaml) {
         return Ok((current, adopted));
     }
+    let removals = if release.confirmed_removals.is_empty() {
+        plan.removed
+    } else {
+        release.confirmed_removals.clone()
+    };
     let expected = release.expected.unwrap_or(current.version);
-    let view = release.deploy(state, key, Some(expected)).await?;
+    let file = (plan.yaml.as_str(), removals);
+    let view = release.deploy(state, key, Some(expected), file).await?;
     Ok((view, adopted))
 }
 
@@ -59,7 +67,8 @@ pub(super) async fn create(
 ) -> Result<(StackView, bool), ReleaseError> {
     let definition = stack::parse(release.yaml).map_err(Error::from)?;
     placement::require_machine(state, release.org, release.slug, &definition).await?;
-    match release.deploy(state, key, release.expected).await {
+    let file = (release.yaml, release.confirmed_removals.clone());
+    match release.deploy(state, key, release.expected, file).await {
         Ok(view) => Ok((view, false)),
         Err(Error::Conflict) if release.expected.is_none() => {
             let current = state.stacks().get(release.org, name, None).await?;

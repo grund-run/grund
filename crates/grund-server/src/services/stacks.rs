@@ -3,6 +3,7 @@
 mod capacity;
 pub mod hosts;
 mod mutations;
+pub mod orphans;
 pub mod secret_confirmation;
 mod secret_inputs;
 pub mod secret_resolution;

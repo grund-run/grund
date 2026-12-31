@@ -15,10 +15,12 @@ pub struct Owner {
     pub release_name: String,
     pub commit_sha: String,
     pub adopted: bool,
+    /// Whether the stack is deleted once it leaves its destination's inventory.
+    pub prune: bool,
 }
 
 const COLUMNS: &str =
-    "stack_id,forest_organisation,project,destination,release_name,commit_sha,adopted";
+    "stack_id,forest_organisation,project,destination,release_name,commit_sha,adopted,prune";
 
 /// The owner of one stack, `None` for a hand-made stack no release adopted.
 pub async fn get(
@@ -61,9 +63,10 @@ pub async fn record(
 ) -> Result<bool, sqlx::Error> {
     let recorded: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO grund_stack_owners(organisation_id,stack_id,forest_organisation,project,\
-         destination,release_name,commit_sha,adopted) VALUES($1,$2,$3,$4,$5,$6,$7,$8) \
+         destination,release_name,commit_sha,adopted,prune) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) \
          ON CONFLICT (organisation_id,stack_id) DO UPDATE SET \
-         release_name=EXCLUDED.release_name,commit_sha=EXCLUDED.commit_sha,released_at=now() \
+         release_name=EXCLUDED.release_name,commit_sha=EXCLUDED.commit_sha,released_at=now(),\
+         prune=EXCLUDED.prune \
          WHERE grund_stack_owners.forest_organisation=EXCLUDED.forest_organisation \
          AND grund_stack_owners.project=EXCLUDED.project \
          AND grund_stack_owners.destination=EXCLUDED.destination \
@@ -77,6 +80,7 @@ pub async fn record(
     .bind(&owner.release_name)
     .bind(&owner.commit_sha)
     .bind(owner.adopted)
+    .bind(owner.prune)
     .fetch_optional(executor)
     .await?;
     Ok(recorded.is_some())

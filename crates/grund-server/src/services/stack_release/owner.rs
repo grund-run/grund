@@ -14,6 +14,8 @@ pub struct ReleaseOwner {
     pub destination: String,
     pub release: String,
     pub commit: String,
+    /// Whether the stack is deleted once it leaves the destination's inventory.
+    pub prune: bool,
 }
 
 fn printable(field: &str, value: &str, max: usize, required: bool) -> Result<(), ReleaseError> {
@@ -75,6 +77,7 @@ impl ReleaseOwner {
             release_name: self.release.clone(),
             commit_sha: self.commit.clone(),
             adopted,
+            prune: self.prune,
         }
     }
 

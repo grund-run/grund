@@ -18,6 +18,7 @@ pub(super) fn yaml(key: &str, schema_url: &str) -> Option<String> {
         data_volume: None,
         depends_on: Vec::new(),
         restart: None,
+        prune: None,
         app: FileApp::default(),
     };
     let (public, services) = match key {
@@ -92,6 +93,7 @@ pub(super) fn yaml(key: &str, schema_url: &str) -> Option<String> {
                             data_volume: None,
                             depends_on: vec!["postgres".into(), "redis".into()],
                             restart: None,
+                            prune: None,
                             app,
                         },
                     ),
@@ -118,6 +120,7 @@ pub(super) fn yaml(key: &str, schema_url: &str) -> Option<String> {
                         data_volume: None,
                         depends_on: vec!["web".into()],
                         restart: None,
+                        prune: None,
                         app: FileApp {
                             image: "caddy:2-alpine".into(),
                             command: vec![

@@ -28,7 +28,7 @@ pub const PROCEDURES: &[&str] = &[
 
 /// The prune path (design §5): the procedure that deletes the stacks a
 /// release owns joins this list. `DeleteStack` itself stays refused.
-pub const PRUNE_PROCEDURES: &[&str] = &[];
+pub const PRUNE_PROCEDURES: &[&str] = &["/grund.stack.v1.StackService/PruneStacks"];
 
 /// Whether `token` is a release token.
 pub fn is_release(token: Option<&TokenCaller>) -> bool {

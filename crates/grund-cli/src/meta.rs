@@ -193,6 +193,22 @@ pub const LEAVES: &[Leaf] = &[
             &["grund stack delete shop --yes --wait"],
         )
     },
+    Leaf {
+        output: "grund.stack.v1.PruneStacksResponse",
+        ..destroy(
+            "stack prune",
+            &["grund.stack.v1.StackService/PruneStacks"],
+            &["grund stack prune --owner keystone --destination grund-kjuulh-dev --yes"],
+        )
+    },
+    Leaf {
+        output: "grund.stack.v1.PurgeOrphanResponse",
+        ..destroy(
+            "stack purge-orphan",
+            &["grund.stack.v1.StackService/PurgeOrphan"],
+            &["grund stack purge-orphan shop db --yes"],
+        )
+    },
     write(
         "stack restore",
         "grund.stack.v1.RestoreStackResponse",

@@ -1181,6 +1181,19 @@ What a token can do:
   artifact `organisation` other than the token's, is `permission_denied`.
   Dashboard edits stay allowed; the next release overwrites them, and the
   stack pages, editor and `grund stack list` mark the stack as managed.
+- Pruning, as Flux `prune: true`. After a release, `PruneStacks` with the
+  destination's full inventory (`stacks`) deletes the stacks that owner
+  holds and the list no longer names; an empty inventory is refused, and a
+  release token prunes only stacks it owns. A stack released with
+  `owner.prune: false` is kept. `grund stack prune --owner <project>
+  --destination <d>` (owners and admins) deletes every stack of an owner.
+  Pruned stacks keep their volumes, recoverable as with `stack delete`.
+- A release removes the services its file omits, except one whose current
+  definition says `prune: false`, which is kept as it is. A removed service
+  of a managed stack that has volumes stops, and its volumes stay, shown as
+  orphaned in `stack status` and on the stack page, until an owner runs
+  `grund stack purge-orphan <stack> <service>`; a release that adds the
+  service back reattaches them.
 - It expires after 7, 30, 90 or 365 days, chosen when it is made. Owners and
   admins see and revoke every token of the organisation, members their own.
   A revoked or expired token is `unauthenticated` from the next call.

@@ -38,6 +38,14 @@ service StackService {
   // Stops services in reverse dependency order; retained data remains recoverable.
   rpc DeleteStack(DeleteStackRequest) returns (DeleteStackResponse);
   rpc RestoreStack(RestoreStackRequest) returns (RestoreStackResponse);
+  // Deletes the stacks one Forest owner holds that its destination's inventory no longer
+  // lists, except those released with prune: false; their volumes are retained as for
+  // DeleteStack. An empty inventory is refused. A release token prunes only its stacks
+  // and always sends an inventory; owners and admins may prune every stack of an owner.
+  rpc PruneStacks(PruneStacksRequest) returns (PruneStacksResponse);
+  // Deletes an orphaned service (removed from a managed stack, its volumes kept) and its
+  // volumes, which the next purge pass erases. Owners and admins with a full token only.
+  rpc PurgeOrphan(PurgeOrphanRequest) returns (PurgeOrphanResponse);
 }
 
 // A desired service with fresh observations of its actual running copies.
@@ -86,6 +94,9 @@ message Volume {
   bool retained = 7;
   // Scheduled purge deadline, if any; expiry does not prove physical erasure.
   google.protobuf.Timestamp purge_after = 8;
+  // Retained from a service removed from a managed stack and kept, without a purge
+  // deadline, until an owner purges it (PurgeOrphan) or a release adds the service back.
+  bool orphaned = 9;
 }
 
 message Stack {
@@ -118,6 +129,34 @@ message StackOwner {
   string commit = 5;
   // The organisation the artifact names, if any; it must be the token's.
   string organisation = 6;
+  // Whether the stack is deleted once it leaves the destination's inventory; default true.
+  optional bool prune = 7;
+}
+
+message PruneStacksRequest {
+  // May be omitted with a release token (the token's organisation).
+  string organisation = 1;
+  // forest_organisation may be empty for owners and admins: any Forest organisation.
+  StackOwner owner = 2;
+  // Every stack the destination's artifact lists; required unless all is set.
+  repeated string stacks = 3;
+  // Prune every stack of the owner (grund stack prune); never with a release token.
+  bool all = 4;
+  string idempotency_key = 5;
+}
+message PruneStacksResponse {
+  // Stacks this call deleted, or that a prune already deleted.
+  repeated string deleted = 1;
+  // Stacks missing from the inventory but released with prune: false.
+  repeated string kept = 2;
+}
+message PurgeOrphanRequest {
+  string organisation = 1;
+  string name = 2;
+  string service = 3;
+}
+message PurgeOrphanResponse {
+  Stack stack = 1;
 }
 
 message Preview {
