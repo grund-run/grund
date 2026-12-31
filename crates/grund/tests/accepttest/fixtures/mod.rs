@@ -7,6 +7,7 @@ pub mod netlab;
 pub mod pebble;
 mod ports;
 mod registry;
+mod secrets;
 mod testcase;
 
 mod given;
@@ -19,5 +20,6 @@ pub use given::mail_count;
 pub use insights::{FakeInsights, TOKEN as INSIGHTS_TOKEN};
 pub use ports::free_port;
 pub use registry::FakeRegistry;
+pub use secrets::{ready_stack, secrets, set_secret, stacks};
 pub use testcase::*;
 pub use when::{csrf_of, form_encode};
