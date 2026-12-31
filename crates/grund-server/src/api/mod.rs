@@ -110,7 +110,7 @@ use crate::{
         tokens::{TokenCaller, TokenScope, TokensState},
     },
     state::State,
-    web::browser::{CookieJar, client_address, cookie, same_origin},
+    web::browser::{CookieJar, cookie, same_origin},
 };
 
 /// The largest request the API accepts. Its largest message is a session id.
@@ -1225,10 +1225,11 @@ pub async fn stamp_address(
         .extensions()
         .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
         .map(|info| info.0.ip().to_string());
-    let address = client_address(
+    let address = crate::web::trusted_proxy::client_address(
         request.headers(),
         peer.as_deref(),
         state.config.trusted_proxy_hops,
+        &state.config.proxies.nets,
     );
     request.extensions_mut().insert(ClientAddress(address));
     let mut response = next.run(request).await;

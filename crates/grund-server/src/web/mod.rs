@@ -31,6 +31,7 @@ pub mod notifications;
 pub mod orgs;
 pub mod pages;
 pub mod placement;
+pub mod proxy_net;
 pub mod registries;
 pub mod resources;
 pub mod secret_forms;
@@ -38,6 +39,7 @@ pub mod secrets;
 pub mod stacks;
 pub mod time;
 pub mod tokens;
+pub mod trusted_proxy;
 
 use axum::{
     Router,

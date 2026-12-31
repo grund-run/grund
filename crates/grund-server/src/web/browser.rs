@@ -187,10 +187,11 @@ impl FromRequestParts<State> for Browser {
             .extensions
             .get::<ConnectInfo<SocketAddr>>()
             .map(|info| info.0.ip().to_string());
-        let address = client_address(
+        let address = super::trusted_proxy::client_address(
             &parts.headers,
             peer.as_deref(),
             state.config.trusted_proxy_hops,
+            &state.config.proxies.nets,
         );
         let user_agent = header_str(&parts.headers, header::USER_AGENT)
             .chars()
@@ -249,29 +250,6 @@ pub fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
         .map(|(_, value)| value.to_string())
 }
 
-/// The client address: the connecting peer, or with `hops` trusted proxies,
-/// the entry that many places from the right of `X-Forwarded-For`.
-pub fn client_address(headers: &HeaderMap, peer: Option<&str>, hops: u8) -> String {
-    if hops > 0 {
-        let forwarded: Vec<&str> = headers
-            .get_all("x-forwarded-for")
-            .iter()
-            .filter_map(|v| v.to_str().ok())
-            .flat_map(|v| v.split(','))
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .collect();
-        if let Some(address) = forwarded
-            .len()
-            .checked_sub(hops as usize)
-            .and_then(|i| forwarded.get(i))
-        {
-            return address.chars().take(64).collect();
-        }
-    }
-    peer.unwrap_or_default().to_string()
-}
-
 /// Whether a request's own headers say it came from this origin. A browser
 /// sends `Sec-Fetch-Site` and `Origin` on form posts; clients that send
 /// neither are judged by their CSRF token alone.
@@ -297,20 +275,6 @@ mod tests {
             map.append(*name, HeaderValue::from_str(value).unwrap());
         }
         map
-    }
-
-    #[test]
-    fn without_trusted_proxies_the_forwarded_header_is_ignored() {
-        let h = headers(&[("x-forwarded-for", "6.6.6.6")]);
-        assert_eq!(client_address(&h, Some("10.0.0.1"), 0), "10.0.0.1");
-    }
-
-    #[test]
-    fn with_one_proxy_the_entry_it_appended_is_the_client_and_spoofed_ones_are_ignored() {
-        let h = headers(&[("x-forwarded-for", "6.6.6.6, 203.0.113.9")]);
-        assert_eq!(client_address(&h, Some("10.0.0.1"), 1), "203.0.113.9");
-        assert_eq!(client_address(&h, Some("10.0.0.1"), 2), "6.6.6.6");
-        assert_eq!(client_address(&h, Some("10.0.0.1"), 3), "10.0.0.1");
     }
 
     #[test]

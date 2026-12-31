@@ -227,6 +227,9 @@ pub struct ServeConfig {
     #[arg(long, env = "GRUND_TRUSTED_PROXY_HOPS", default_value_t = 0)]
     pub trusted_proxy_hops: u8,
 
+    #[command(flatten)]
+    pub proxies: crate::web::trusted_proxy::TrustedProxyArgs,
+
     /// Failed sign-ins allowed per account name per 15 minutes before that
     /// name is locked for the rest of the window. Counted for names that do
     /// not exist too, so a lockout tells nobody whether an account exists.
@@ -1364,6 +1367,7 @@ impl ServeConfig {
             self.trusted_proxy_hops <= 5,
             "GRUND_TRUSTED_PROXY_HOPS must be at most 5"
         );
+        self.proxies.validate(self.trusted_proxy_hops)?;
         anyhow::ensure!(
             self.login_failures_per_account >= 3,
             "GRUND_LOGIN_FAILURES_PER_ACCOUNT must be at least 3, or a typo locks its owner out"
