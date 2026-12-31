@@ -26,6 +26,11 @@ use uuid::Uuid;
 use crate::runtime::VolumeBind;
 
 mod carry;
+mod records;
+
+#[cfg(test)]
+use records::owner_path;
+use records::{BlockOwner, Owner, read_block_owner, read_owner};
 
 /// Consume a Fleet-verified volume carry before starting any storage workers.
 pub async fn consume_carry(data_dir: &Path, machine_id: &str) -> anyhow::Result<()> {
@@ -103,16 +108,6 @@ pub fn retain_deletions(desired: Option<&DesiredState>) {
                     }))
         });
     }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Owner {
-    app_id: String,
-    volume_id: String,
-    device: u64,
-    inode: u64,
-    #[serde(default)]
-    deleting: bool,
 }
 
 pub fn valid_id(id: &str) -> bool {
@@ -212,50 +207,9 @@ fn managed_roots(data_dir: &Path) -> anyhow::Result<(PathBuf, PathBuf)> {
     Ok((data_dir.join("volumes"), data_dir.join("volume-owners")))
 }
 
-fn owner_path(owners: &Path, id: &str) -> PathBuf {
-    owners.join(format!("{id}.json"))
-}
-
-fn read_owner(owners: &Path, id: &str) -> anyhow::Result<Option<Owner>> {
-    let path = owner_path(owners, id);
-    let dir = directory(owners)?;
-    let name = CString::new(format!("{id}.json"))?;
-    let fd = unsafe {
-        libc::openat(
-            dir.as_raw_fd(),
-            name.as_ptr(),
-            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-        )
-    };
-    if fd < 0 {
-        let e = io::Error::last_os_error();
-        if e.kind() == io::ErrorKind::NotFound {
-            return Ok(None);
-        }
-        return Err(e).with_context(|| format!("open owner record {}", path.display()));
-    }
-    let file = unsafe { File::from_raw_fd(fd) };
-    ensure!(
-        file.metadata()?.is_file(),
-        "{} is not an owner record",
-        path.display()
-    );
-    Ok(Some(serde_json::from_reader(file).with_context(|| {
-        format!("read owner record {}", path.display())
-    })?))
-}
-
 pub fn managed_path(data_dir: &Path, volume_id: &str) -> anyhow::Result<PathBuf> {
     ensure!(valid_id(volume_id), "invalid volume ID");
     Ok(data_dir.join("volumes").join(volume_id))
-}
-
-#[derive(Serialize, Deserialize)]
-struct BlockOwner {
-    app_id: String,
-    volume_id: String,
-    #[serde(default)]
-    deleting: bool,
 }
 
 fn block_roots(data_dir: &Path) -> anyhow::Result<(PathBuf, PathBuf)> {
@@ -281,41 +235,9 @@ fn block_roots(data_dir: &Path) -> anyhow::Result<(PathBuf, PathBuf)> {
     ))
 }
 
-fn read_block_owner(owners: &Path, id: &str) -> anyhow::Result<Option<BlockOwner>> {
-    let dir = directory(owners)?;
-    let name = CString::new(format!("{id}.json"))?;
-    let fd = unsafe {
-        libc::openat(
-            dir.as_raw_fd(),
-            name.as_ptr(),
-            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-        )
-    };
-    if fd < 0 {
-        let error = io::Error::last_os_error();
-        if error.kind() == io::ErrorKind::NotFound {
-            return Ok(None);
-        }
-        return Err(error).context("open block volume ownership record");
-    }
-    let file = unsafe { File::from_raw_fd(fd) };
-    ensure!(
-        file.metadata()?.is_file(),
-        "block owner record is not a file"
-    );
-    Ok(Some(serde_json::from_reader(file)?))
-}
-
-fn block_identity(app: &str, name: &str, id: &str) -> anyhow::Result<Uuid> {
-    let app = Uuid::parse_str(app).context("block volume app ID is not a UUID")?;
-    ensure!(!name.is_empty(), "block volume name is empty");
+fn block_identity(id: &str) -> anyhow::Result<Uuid> {
     ensure!(valid_id(id), "block volume ID is not a canonical UUID");
-    let id = Uuid::parse_str(id)?;
-    ensure!(
-        Uuid::new_v5(&app, name.as_bytes()) == id,
-        "block volume ID does not match its app-scoped immutable name"
-    );
-    Ok(id)
+    Ok(Uuid::parse_str(id)?)
 }
 
 const EXT4_SUPERBLOCK_OFFSET: u64 = 1024;
@@ -417,8 +339,9 @@ fn check_block_mount(dir: &File, root: &File, device: &File) -> anyhow::Result<b
     Ok(true)
 }
 
-fn block_source(data_dir: &Path, app: &str, name: &str, id: &str) -> anyhow::Result<PathBuf> {
-    let expected = block_identity(app, name, id)?;
+fn block_source(data_dir: &Path, app: &str, id: &str) -> anyhow::Result<PathBuf> {
+    ensure!(!app.is_empty(), "block volume has no consumer app");
+    let expected = block_identity(id)?;
     let (root, owners) = block_roots(data_dir)?;
     let (managed_root, managed_owners) = managed_roots(data_dir)?;
     ensure!(
@@ -429,29 +352,19 @@ fn block_source(data_dir: &Path, app: &str, name: &str, id: &str) -> anyhow::Res
     );
     let parent = directory(&root)?;
     lock_directory(&parent, true)?;
-    if let Some(record) = read_block_owner(&owners, id)? {
+    if let Some(mut record) = read_block_owner(&owners, id)? {
         ensure!(
-            record.app_id == app && record.volume_id == id,
-            "block volume belongs to another app"
+            record.volume_id == id,
+            "block volume record has a different identity"
         );
-        ensure!(!record.deleting, "block volume is being deleted");
+        records::claim(&owners, id, app, &mut record)?;
     } else {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(owner_path(&owners, id))
-            .context("record block volume ownership")?;
-        serde_json::to_writer(
-            &mut file,
-            &BlockOwner {
-                app_id: app.into(),
-                volume_id: id.into(),
-                deleting: false,
-            },
-        )?;
-        file.sync_all()?;
-        directory(&owners)?.sync_all()?;
+        let record = BlockOwner {
+            app_id: app.into(),
+            volume_id: id.into(),
+            deleting: false,
+        };
+        records::create_record(&owners, id, &record)?;
     }
     mkdir_child(&parent, id)?;
     parent.sync_all()?;
@@ -527,21 +440,19 @@ fn provision(data_dir: &Path, app: &str, id: &str) -> anyhow::Result<PathBuf> {
             inode: meta.ino(),
             deleting: false,
         };
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(owner_path(&owners, id))
-            .with_context(|| format!("record the owner of volume {id}"))?;
-        serde_json::to_writer(&mut file, &record)?;
-        file.sync_all()?;
-        directory(&owners)?.sync_all()?;
+        records::create_record(&owners, id, &record)?;
         return Ok(path);
     }
     let dir = directory(&path).with_context(|| {
         format!("volume {id} directory is unavailable; restore it rather than replacing it")
     })?;
-    owner_matches(&record.expect("checked above"), app, id, &dir)?;
+    let mut record = record.expect("checked above");
+    ensure!(
+        record.volume_id == id,
+        "volume {id} record has a different identity"
+    );
+    records::claim(&owners, id, app, &mut record)?;
+    owner_matches(&record, app, id, &dir)?;
     Ok(path)
 }
 
@@ -588,7 +499,7 @@ pub fn prepare(
                 mount.source.is_empty(),
                 "block volume cannot name a host path"
             );
-            block_source(data_dir, app, &mount.name, &mount.volume_id)?
+            block_source(data_dir, app, &mount.volume_id)?
         } else if mount.source.is_empty() {
             provision(data_dir, app, &mount.volume_id)?
         } else {
@@ -665,7 +576,14 @@ pub fn verify_bind(data_dir: &Path, roots: &[PathBuf], bind: &VolumeBind) -> any
             "block volume source is not agent-controlled"
         );
         ensure!(!bind.managed, "block volume cannot be a managed directory");
-        block_source(data_dir, &bind.app_id, &bind.name, &bind.volume_id)?;
+        let (_, owners) = block_roots(data_dir)?;
+        ensure!(
+            read_block_owner(&owners, &bind.volume_id)?
+                .is_some_and(|record| record.app_id == bind.app_id && !record.deleting),
+            "block volume {} now belongs to another consumer",
+            bind.volume_id
+        );
+        block_source(data_dir, &bind.app_id, &bind.volume_id)?;
         return directory(path);
     }
     if bind.managed {
@@ -1292,22 +1210,7 @@ fn delete_block(
     );
     if !record.deleting {
         record.deleting = true;
-        let temp = owners.join(format!("{id}.deleting"));
-        match fs::remove_file(&temp) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error).context("discard interrupted block deletion marker"),
-        }
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&temp)
-            .context("record block volume deletion")?;
-        serde_json::to_writer(&mut file, &record)?;
-        file.sync_all()?;
-        fs::rename(temp, owner_path(owners, id))?;
-        directory(owners)?.sync_all()?;
+        records::replace_record(owners, id, "deleting", &record)?;
     }
     release_block(root, id)?;
     Ok(true)
@@ -1366,21 +1269,7 @@ pub fn delete_managed(data_dir: &Path, app: &str, id: &str) -> anyhow::Result<bo
     if !record.deleting {
         owner_matches(&record, app, id, &dir)?;
         record.deleting = true;
-        let temp = owners.join(format!("{id}.deleting"));
-        match fs::remove_file(&temp) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error).context("discard interrupted deletion marker"),
-        }
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&temp)?;
-        serde_json::to_writer(&mut file, &record)?;
-        file.sync_all()?;
-        fs::rename(&temp, owner_path(&owners, id))?;
-        directory(&owners)?.sync_all()?;
+        records::replace_record(&owners, id, "deleting", &record)?;
     }
     fs::remove_dir_all(&path)?;
     directory(&root)?.sync_all()?;
@@ -1672,7 +1561,6 @@ mod tests {
             fs::read(Path::new(&again[0].source).join("message")).unwrap(),
             b"persisted"
         );
-        assert!(prepare(&base, &[], "app-b", &[mount(ID, "")]).is_err());
         let lost = base.join("lost");
         fs::rename(&bind.source, &lost).unwrap();
         assert!(prepare(&base, &[], "app-a", &[mount(ID, "")]).is_err());
@@ -1791,7 +1679,7 @@ mod tests {
         fs::remove_dir_all(base).unwrap();
     }
     #[test]
-    fn block_identity_requires_ext4_magic_uuid_and_the_original_app_and_name() {
+    fn block_identity_requires_ext4_magic_and_the_signed_volume_id_as_uuid() {
         let base = scratch("block-identity");
         let image = base.join("ext4-image");
         let app = Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap();
@@ -1814,12 +1702,9 @@ mod tests {
         );
 
         let original = id.to_string();
-        assert_eq!(
-            block_identity(&app.to_string(), "data", &original).unwrap(),
-            id
-        );
-        assert!(block_identity(&app.to_string(), "renamed", &original).is_err());
-        assert!(block_identity(&new_owner.to_string(), "data", &original).is_err());
+        assert_eq!(block_identity(&original).unwrap(), id);
+        assert!(block_identity(&original.to_uppercase()).is_err());
+        assert!(block_identity("not-a-volume").is_err());
         let restored = Uuid::new_v5(&new_owner, b"data");
         assert!(!matches_ext4(&File::open(&image).unwrap(), restored).unwrap());
 
@@ -1905,7 +1790,7 @@ mod tests {
         release_unused(&base, None, &[]).unwrap();
         assert!(!path.exists());
         assert!(delete_managed(&base, &app.to_string(), &id).unwrap());
-        assert!(block_source(&base, &app.to_string(), "data", &id).is_err());
+        assert!(block_source(&base, &app.to_string(), &id).is_err());
         fs::remove_dir_all(base).unwrap();
     }
 }

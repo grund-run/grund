@@ -556,10 +556,10 @@ message VolumeMount {
   // grund-managed directory /var/lib/grund/volumes/<volume_id> unless
   // block_device is true.
   string source = 4;
-  // App-owned block volume already attached to this machine. The agent
-  // accepts only ext4 whose filesystem UUID equals volume_id and whose ID is
-  // UUIDv5(app_id, UTF8 name). source must be empty; no directory is created
-  // as a fallback.
+  // Block volume already attached to this machine. The agent accepts only
+  // ext4 whose filesystem UUID equals volume_id; the replica's app becomes
+  // the volume's consumer. source must be empty; no directory is created as
+  // a fallback.
   bool block_device = 5;
   // Docker's copy-up: before the first start, the image's files at path are
   // copied into the grund-managed directory when it is empty, keeping their
