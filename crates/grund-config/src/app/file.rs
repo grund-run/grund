@@ -150,8 +150,10 @@ pub struct FileApp {
     #[schemars(extend("additionalProperties" = {"type": ["string", "number", "boolean"]}))]
     #[serde(deserialize_with = "unique_map")]
     pub env: indexmap::IndexMap<String, String>,
-    /// Environment variables taken from the organisation's secrets: the
-    /// variable's name, then the secret's. The value never appears in the
+    /// Environment variables taken from secrets: the variable's name, then
+    /// the secret's. The backing app's own secret of that name is used;
+    /// in a stack, when the app has none, the organisation's secret of that
+    /// name. The release pins the version. The value never appears in the
     /// file. At most 50.
     #[serde(default, skip_serializing_if = "indexmap::IndexMap::is_empty")]
     #[serde(deserialize_with = "unique_map")]

@@ -235,6 +235,15 @@ impl Stacks {
             if let Some(template) = template {
                 reuse_template_credential_pins(name, service, template, &previous.revisions);
             }
+            let resolver = secret_resolution::Resolver {
+                org,
+                actor,
+                service: name,
+                selected,
+            };
+            resolver
+                .resolve(work.sql(), service, &secrets, &mut changed)
+                .await?;
             for secret in &service.release.spec.secrets {
                 let generated = template.is_some_and(|template| {
                     template.secret_variables.iter().any(|variable| {
@@ -993,23 +1002,9 @@ impl Stacks {
             ordered = deletion_order(&state)?;
         }
         work.allow_stack(row.stack_id);
-        for (name, service) in revision.services.iter().filter(|_| kind != Kind::Delete) {
-            for version in &service.release.secret_versions {
-                if apps::secret_value(
-                    &mut **work.sql(),
-                    service.app_id,
-                    &version.name,
-                    version.version as i32,
-                )
-                .await?
-                .is_none()
-                {
-                    return Err(invalid(
-                        format!("stack.services.{name}.secrets"),
-                        "pinned secret version unavailable",
-                    ));
-                }
-            }
+        if kind != Kind::Delete {
+            let rollback = kind == Kind::Rollback;
+            secret_confirmation::confirm(work.sql(), org, &mut revision, rollback).await?;
         }
         if matches!(kind, Kind::Restore | Kind::Rollback) {
             for service in revision.services.values() {

@@ -182,7 +182,7 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "Environment variables taken from the organisation's secrets: the\nvariable's name, then the secret's. The value never appears in the\nfile. At most 50.",
+          "description": "Environment variables taken from secrets: the variable's name, then\nthe secret's. The backing app's own secret of that name is used;\nin a stack, when the app has none, the organisation's secret of that\nname. The release pins the version. The value never appears in the\nfile. At most 50.",
           "type": "object"
         },
         "stop": {
@@ -887,7 +887,7 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "Environment variables taken from the organisation's secrets: the\nvariable's name, then the secret's. The value never appears in the\nfile. At most 50.",
+          "description": "Environment variables taken from secrets: the variable's name, then\nthe secret's. The backing app's own secret of that name is used;\nin a stack, when the app has none, the organisation's secret of that\nname. The release pins the version. The value never appears in the\nfile. At most 50.",
           "type": "object"
         },
         "settings": {

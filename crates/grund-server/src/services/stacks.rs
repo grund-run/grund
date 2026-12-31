@@ -3,7 +3,9 @@
 mod capacity;
 pub mod hosts;
 mod mutations;
+pub mod secret_confirmation;
 mod secret_inputs;
+pub mod secret_resolution;
 mod worker;
 pub use worker::Worker;
 
