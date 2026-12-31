@@ -17,6 +17,9 @@ mod graph;
 pub mod hosts;
 mod public;
 
+pub mod settings;
+pub use settings::{TemplateSettings, WAL_KEEP_MIB};
+
 /// The largest raw stack file or serialized expanded stack, in bytes.
 pub const MAX_FILE_BYTES: usize = 1024 * 1024;
 /// The maximum services in one coordinated deployment.
@@ -122,16 +125,6 @@ fn serialize_public_targets<S: serde::Serializer>(
 pub enum Restart {
     Rolling,
     Exclusive,
-}
-
-/// Catalogue-specific options; omitted options preserve the template's defaults.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct TemplateSettings {
-    #[serde(default)]
-    pub jetstream: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub admin: bool,
 }
 
 /// A service reuses the app-file fields, plus dependency and catalogue selection.
@@ -296,7 +289,7 @@ impl JsonSchema for Service {
             }}
         ]));
         object.insert("allOf".into(), serde_json::json!([
-            {"if": {"required": ["settings"]}, "then": {"required": ["template"], "properties": {"template": {"const": "nats"}}}},
+            {"if": {"required": ["settings"]}, "then": {"required": ["template"], "properties": {"template": {"enum": ["nats", "clickhouse", "postgres-18"]}}}},
             {"if": {"properties": {"restart": {"const": "exclusive"}}, "required": ["restart"]}, "then": {"properties": {"copies": {"const": 1}, "release": {"not": {"anyOf": [{"required": ["max_surge"]}, {"required": ["max_unavailable"]}]}}}}},
             {"properties": {"release": {"properties": {"max_surge": {"minimum": 1}}}}}
         ]));
@@ -392,24 +385,7 @@ impl Service {
             return refuse(field, "give exactly one of image or template");
         }
         if let Some(settings) = &self.settings {
-            if !matches!(self.template.as_deref(), Some("nats" | "clickhouse")) {
-                return refuse(
-                    format!("{field}.settings"),
-                    "settings require the NATS or ClickHouse template",
-                );
-            }
-            if settings.jetstream && self.template.as_deref() != Some("nats") {
-                return refuse(
-                    format!("{field}.settings.jetstream"),
-                    "jetstream requires the NATS template",
-                );
-            }
-            if settings.admin && self.template.as_deref() != Some("clickhouse") {
-                return refuse(
-                    format!("{field}.settings.admin"),
-                    "admin requires the ClickHouse template",
-                );
-            }
+            settings.validate(field, self.template.as_deref())?;
         }
         if self
             .template

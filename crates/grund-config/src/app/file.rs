@@ -291,7 +291,7 @@ pub struct FileResources {
 }
 
 /// An amount of memory, in MiB or as text with a unit.
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum Memory {
     Mib(u64),
@@ -457,7 +457,10 @@ pub(crate) fn read(text: &str) -> Result<GrundFile, SpecError> {
 }
 
 fn memory_mib(name: &str, memory: &Memory) -> Result<u64, SpecError> {
-    let field = format!("apps.{name}.resources.memory");
+    amount_mib(format!("apps.{name}.resources.memory"), memory)
+}
+
+pub(crate) fn amount_mib(field: String, memory: &Memory) -> Result<u64, SpecError> {
     match memory {
         Memory::Mib(mib) => Ok(*mib),
         Memory::Text(text) => {

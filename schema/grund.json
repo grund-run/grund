@@ -647,7 +647,11 @@
           "then": {
             "properties": {
               "template": {
-                "const": "nats"
+                "enum": [
+                  "nats",
+                  "clickhouse",
+                  "postgres-18"
+                ]
               }
             },
             "required": [
@@ -972,6 +976,21 @@
         "jetstream": {
           "default": false,
           "type": "boolean"
+        },
+        "logical_replication": {
+          "description": "PostgreSQL 18: run with `wal_level=logical` and let the app's role\ncreate publications and logical replication slots.",
+          "type": "boolean"
+        },
+        "max_slot_wal_keep_size": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Memory"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "PostgreSQL 18 with logical replication: the most WAL a slot may hold\nback, for example 4 GiB. Default 2 GiB, or a quarter of a smaller\nhosted volume. A slot that falls further behind is invalidated."
         }
       },
       "type": "object"
