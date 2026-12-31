@@ -1,8 +1,8 @@
 use serde_json::json;
 
 use crate::accepttest::{
-    domains::{a_custom_name, domain_call, status_of, verified},
-    stack_host_steps::{app_of, call, public, refused, release, settled, site},
+    domains::{a_custom_name, status_of, verified},
+    stack_host_steps::{app_of, bound_by_hand, call, public, refused, release, settled, site},
     traffic::a_stack_with,
 };
 
@@ -126,8 +126,7 @@ async fn a_stack_without_hosts_keeps_its_hand_bound_domain_across_deploys() -> a
     let name = a_custom_name();
     verified(&stack, when, then, &org, &name).await?;
     let bind = json!({"organisation": org, "name": name, "app": app});
-    let answer = domain_call(when, then, "BindDomain", bind).await?;
-    anyhow::ensure!(answer.0 == 200, "BindDomain: {answer:?}");
+    bound_by_hand(when, then, bind).await?;
     for yaml in [
         site(&image, &public(None)),
         site(&stack.publish_image("web", "2"), &public(None)),

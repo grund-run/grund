@@ -2,7 +2,10 @@ use serde_json::{Value, json};
 
 use std::time::{Duration, Instant};
 
-use crate::accepttest::fixtures::{Then, When, random_hex};
+use crate::accepttest::{
+    domains::domain_call,
+    fixtures::{Then, When, random_hex},
+};
 
 pub(super) fn site(image: &str, public: &str) -> String {
     format!(
@@ -72,14 +75,14 @@ pub(super) fn app_of(deployed: &Answer) -> anyhow::Result<String> {
     Ok(app.unwrap_or_default().to_owned())
 }
 
-pub(super) async fn settled(when: &When, then: &Then, org: &str) -> anyhow::Result<()> {
+pub(super) async fn settled(when: &When, then: &Then, org: &str) -> anyhow::Result<Value> {
     let started = Instant::now();
     loop {
         let body = json!({"organisation": org, "name": "site"});
         let state = call(when, then, "GetStack", body).await?.1;
         let operation = state["stack"]["operation"].as_str();
         if state["stack"]["status"] == "ready" && operation.is_none_or(str::is_empty) {
-            return Ok(());
+            return Ok(state["stack"].clone());
         }
         anyhow::ensure!(
             state["stack"]["status"] != "halted" && started.elapsed() < Duration::from_secs(90),
@@ -87,4 +90,16 @@ pub(super) async fn settled(when: &When, then: &Then, org: &str) -> anyhow::Resu
         );
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
+}
+
+pub(super) async fn bound_by_hand(when: &When, then: &Then, body: Value) -> anyhow::Result<()> {
+    for _ in 0..40 {
+        let answer = domain_call(when, then, "BindDomain", body.clone()).await?;
+        if answer.0 == 200 {
+            return Ok(());
+        }
+        anyhow::ensure!(answer.0 == 409, "BindDomain: {answer:?}");
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    anyhow::bail!("BindDomain kept reporting a placement change")
 }

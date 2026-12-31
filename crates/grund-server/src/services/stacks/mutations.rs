@@ -172,57 +172,7 @@ impl Stacks {
             return Err(invalid("stack.name", "that name is reserved by an app"));
         }
         let mut live_apps = apps::count_live_apps(&mut **work.sql(), org).await?;
-        let mut seen = BTreeSet::new();
-        for secret in &secrets {
-            if !seen.insert((secret.service.as_str(), secret.name.as_str()))
-                || !revision.services.contains_key(&secret.service)
-                || selected.is_some_and(|s| s != secret.service)
-                || !grund_config::app::spec::secret_name_ok(&secret.name)
-                || secret.name.starts_with("stack-ref-")
-                || secret.value.len() > MAX_SECRET_BYTES
-                || secret.value.contains('\0')
-            {
-                return Err(invalid(
-                    "secrets",
-                    "invalid, duplicate or out-of-scope secret input",
-                ));
-            }
-            if revision.services[&secret.service]
-                .template
-                .as_deref()
-                .and_then(|id| {
-                    grund_domain::app::templates::resolve(
-                        id,
-                        definition.services[&secret.service].settings.as_ref(),
-                    )
-                })
-                .is_some_and(|template| {
-                    template.secret_variables.iter().any(|variable| {
-                        crate::services::apps::secret_name_for(variable) == secret.name
-                    })
-                })
-            {
-                return Err(invalid(
-                    "secrets",
-                    "template credentials cannot be supplied",
-                ));
-            }
-            if !revision.services[&secret.service]
-                .release
-                .spec
-                .secrets
-                .iter()
-                .any(|s| s.secret == secret.name)
-            {
-                return Err(invalid(
-                    "secrets",
-                    "input is not referenced by the target service",
-                ));
-            }
-            if !changed.contains(&secret.service) {
-                changed.push(secret.service.clone());
-            }
-        }
+        secret_inputs::admit(&secrets, &definition, &revision, selected, &mut changed)?;
         let sealing = key(&self.state);
         for (name, service) in &mut revision.services {
             let existing = work.load_app(service.app_id).await?;
@@ -748,7 +698,7 @@ impl Stacks {
             )
             .await
             .map_err(anyhow::Error::from)?;
-        self.hosts(&mut work, actor, id, &definition).await?;
+        self.hosts(&mut work, actor, id).await?;
         let response = self.pending(&mut work, org, id).await?;
         self.receipt(&mut work, org, "deploy", request_key, &digest, &response)
             .await?;
@@ -1141,6 +1091,7 @@ impl Stacks {
                 )
                 .await
                 .map_err(anyhow::Error::from)?;
+            self.hosts(&mut work, actor, row.stack_id).await?;
         } else {
             let op = operation(kind, revision.number, state.applied_revision, ordered, now);
             let operation_id = op.id;

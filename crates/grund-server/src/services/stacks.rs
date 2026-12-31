@@ -3,6 +3,7 @@
 mod capacity;
 pub mod hosts;
 mod mutations;
+mod secret_inputs;
 mod worker;
 pub use worker::Worker;
 
@@ -11,9 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::Context;
 use chrono::{DateTime, Duration, Utc};
 use grund_config::{
-    app::spec::{
-        AppName, MAX_APPS_PER_ORGANISATION, MAX_SECRET_BYTES, Protocol, SecretEnv, SpecError,
-    },
+    app::spec::{AppName, MAX_APPS_PER_ORGANISATION, Protocol, SecretEnv, SpecError},
     stack::{self, Definition},
 };
 use grund_domain::{

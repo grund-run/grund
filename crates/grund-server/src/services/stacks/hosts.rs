@@ -71,10 +71,11 @@ impl Stacks {
         work: &mut Work<'_>,
         actor: Uuid,
         stack_id: Uuid,
-        definition: &Definition,
     ) -> Result<(), Error> {
         let stack = work.load_stack(stack_id).await?;
         let before = declared::of_revision(&stack, stack.desired_revision.saturating_sub(1))?;
+        let desired = stack.revisions.get(&stack.desired_revision);
+        let definition = &grund_config::stack::parse(&desired.ok_or(Error::NotFound)?.yaml)?;
         let next = declared::of_definition(definition);
         if before.is_empty() && next.is_empty() {
             return Ok(());
