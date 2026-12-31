@@ -7,6 +7,7 @@ pub mod apps;
 pub mod auth;
 pub mod bundle;
 pub mod contexts;
+pub mod dispatch;
 pub mod domains;
 pub mod forest;
 pub mod here;
@@ -26,12 +27,9 @@ pub mod up;
 pub mod volumes;
 
 use clap::{Args, Subcommand};
+pub use dispatch::execute;
 
-use crate::{
-    context::{Ctx, Global},
-    error::CliResult,
-    output::Output,
-};
+use crate::{context::Global, output::Output};
 
 /// The first word of every client command, so a refused command line can
 /// be told apart from an operator's.
@@ -161,83 +159,6 @@ impl Command {
             Command::Mcp(a) => &a.global,
         }
     }
-}
-
-/// Runs `command`. `None`: it printed what it had to say itself (`grund
-/// mcp`, `grund skill`).
-pub async fn execute(
-    command: Command,
-    ctx: &Ctx,
-    root: &clap::Command,
-    revision: &'static str,
-) -> CliResult<Option<Output>> {
-    let output = match command {
-        Command::Join(args) => system::install(ctx, args.into_install()).await?,
-        Command::Leave(args) => system::uninstall(ctx, args.into_uninstall()).await?,
-        Command::Status(_) => here::status(ctx).await?,
-        Command::Up(args) => return Err(up::exec(ctx, args)),
-        Command::Update(args) => system_update::update(ctx, args).await?,
-        Command::Doctor(_) => here::doctor(ctx).await?,
-        Command::Bundle(command) => bundle::run(ctx, command.action).await?,
-        Command::Server(command) => server::run(ctx, command.action).await?,
-        Command::Auth(command) => match command.action {
-            auth::AuthAction::Login(args) => auth::login(ctx, args, revision).await?,
-            auth::AuthAction::Logout => auth::logout(ctx).await?,
-            auth::AuthAction::Status => auth::status(ctx).await?,
-            auth::AuthAction::Token { action } => tokens::run(ctx, action).await?,
-        },
-        Command::Context(command) => contexts::run(ctx, command.action).await?,
-        Command::Org(command) => orgs::run(ctx, command.action).await?,
-        Command::App(command) => match command.action {
-            apps::AppsAction::Logs(args) if args.options.follow => {
-                let api = ctx.api()?;
-                let org = ctx.org(&api).await?;
-                app_telemetry::follow(ctx, &api, &org, args).await?;
-                return Ok(None);
-            }
-            action => apps::run(ctx, action).await?,
-        },
-        Command::Stack(command) => match command.action {
-            stacks::StacksAction::Run(args) => runs::create(ctx, args).await?,
-            stacks::StacksAction::RunStatus { id } => runs::status(ctx, id).await?,
-            stacks::StacksAction::RunList(args) => runs::list(ctx, args).await?,
-            stacks::StacksAction::RunLogs(args) => return runs::logs(ctx, args).await,
-            stacks::StacksAction::RunCancel {
-                id,
-                idempotency_key,
-                dry_run,
-            } => runs::cancel(ctx, id, idempotency_key, dry_run).await?,
-            stacks::StacksAction::Logs {
-                stack,
-                service,
-                options,
-            } if options.follow => {
-                stacks::follow(ctx, &stack, &service, options).await?;
-                return Ok(None);
-            }
-            action => stacks::run(ctx, action).await?,
-        },
-        Command::Volume(command) => volumes::run(ctx, command.action).await?,
-        Command::Machine(command) => machines::run(ctx, command.action).await?,
-        Command::Domain(command) => domains::run(ctx, command).await?,
-        Command::Forest(command) => forest::run(ctx, command.action).await?,
-        Command::Member(command) => members::run_members(ctx, command.action).await?,
-        Command::Notification(command) => notifications::run(ctx, command).await?,
-        Command::Registry(command) => registries::run(ctx, command.action).await?,
-        Command::Api(args) => api::run(ctx, args).await?,
-        Command::Completion(args) => {
-            selfdesc::completion(root, args);
-            return Ok(None);
-        }
-        Command::Describe(args) => selfdesc::describe(root, args)?,
-        Command::Schema(args) => selfdesc::schema(root, args)?,
-        Command::Skill(command) => return selfdesc::skill(ctx, root, command),
-        Command::Mcp(_) => {
-            Box::pin(crate::mcp::serve(root.clone(), revision)).await?;
-            return Ok(None);
-        }
-    };
-    Ok(Some(output))
 }
 
 /// `grund.cli.v1.DryRun`: the calls a command would make and what they
