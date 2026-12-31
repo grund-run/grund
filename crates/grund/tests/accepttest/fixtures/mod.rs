@@ -5,6 +5,7 @@ mod insights;
 mod mail;
 pub mod netlab;
 pub mod pebble;
+mod ports;
 mod registry;
 mod testcase;
 
@@ -16,6 +17,7 @@ pub use billing::{AccountAnswer, DeletionAnswer, FakeBilling, TOKEN as BILLING_T
 pub use fixture::*;
 pub use given::mail_count;
 pub use insights::{FakeInsights, TOKEN as INSIGHTS_TOKEN};
+pub use ports::free_port;
 pub use registry::FakeRegistry;
 pub use testcase::*;
 pub use when::{csrf_of, form_encode};

@@ -6,7 +6,10 @@ use std::{
 
 use anyhow::Context;
 
-use super::client::{self, Origin};
+use super::{
+    client::{self, Origin},
+    ports::free_port,
+};
 
 pub const DEFAULT_DATABASE_URL: &str = "postgres://grund:grund@127.0.0.1:55410/grund";
 pub const DEFAULT_NATS_URL: &str = "nats://127.0.0.1:54210";
@@ -626,41 +629,6 @@ pub fn grund_binary() -> &'static str {
             .filter(|path| !path.is_empty())
             .unwrap_or_else(|| env!("CARGO_BIN_EXE_grund").to_string())
     })
-}
-
-fn port_block() -> u32 {
-    static BLOCK: std::sync::OnceLock<(u32, std::net::TcpListener)> = std::sync::OnceLock::new();
-    BLOCK
-        .get_or_init(|| {
-            let first = std::process::id() % 24;
-            (0..24)
-                .map(|step| (first + step) % 24)
-                .find_map(|block| {
-                    let base = u16::try_from(20_000 + block * 500).expect("below 32000");
-                    std::net::TcpListener::bind(("127.0.0.1", base))
-                        .ok()
-                        .map(|claim| (block, claim))
-                })
-                .expect("every port block is claimed by another test binary")
-        })
-        .0
-}
-
-pub fn free_port() -> u16 {
-    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
-    let base = 20_000 + port_block() * 500;
-    loop {
-        let offset = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        assert!(offset < 500, "this test binary ran out of its 499 ports");
-        let port = u16::try_from(base + offset).expect("below 32000");
-        let free = ["127.0.0.1:", "0.0.0.0:"].iter().all(|host| {
-            std::net::TcpListener::bind(format!("{host}{port}")).is_ok()
-                && std::net::UdpSocket::bind(format!("{host}{port}")).is_ok()
-        });
-        if free {
-            return port;
-        }
-    }
 }
 
 pub fn random_hex(bytes: usize) -> String {
