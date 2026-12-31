@@ -3457,6 +3457,65 @@
       "title": "grund.run.v1.Run",
       "type": "object"
     },
+    "grund.secret.v1.ListSecretsResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "secrets": {
+          "items": {
+            "$ref": "#/$defs/grund.secret.v1.Secret"
+          },
+          "type": "array"
+        }
+      },
+      "title": "grund.secret.v1.ListSecretsResponse",
+      "type": "object"
+    },
+    "grund.secret.v1.PruneSecretResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "pruned": {
+          "description": "The versions removed, oldest first.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "title": "grund.secret.v1.PruneSecretResponse",
+      "type": "object"
+    },
+    "grund.secret.v1.Secret": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "updatedBy": {
+          "description": "The account that set the newest version, by name.",
+          "type": "string"
+        },
+        "version": {
+          "description": "The newest version; each set adds one.",
+          "type": "integer"
+        }
+      },
+      "title": "grund.secret.v1.Secret",
+      "type": "object"
+    },
+    "grund.secret.v1.SetSecretResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "secret": {
+          "$ref": "#/$defs/grund.secret.v1.Secret"
+        }
+      },
+      "title": "grund.secret.v1.SetSecretResponse",
+      "type": "object"
+    },
     "grund.stack.v1.DeleteStackResponse": {
       "additionalProperties": false,
       "properties": {
@@ -13872,6 +13931,393 @@
         "grund.registry.v1.RegistryService/RemoveRegistryLogin"
       ],
       "summary": "Remove the login for a host"
+    },
+    {
+      "args": [
+        {
+          "description": "The context: an instance, its credential and organisation. Default: grund context use",
+          "env": "GRUND_CONTEXT",
+          "flag": "--context",
+          "name": "context",
+          "type": "string",
+          "value_name": "NAME"
+        },
+        {
+          "description": "The organisation. Default: grund org use, else the token's, else the only one",
+          "env": "GRUND_ORG",
+          "flag": "--org",
+          "name": "org",
+          "type": "string",
+          "value_name": "SLUG"
+        },
+        {
+          "description": "text (default), json or yaml. JSON goes to stdout, errors as JSON to stderr",
+          "enum": [
+            "text",
+            "json",
+            "yaml"
+          ],
+          "env": "GRUND_OUTPUT",
+          "flag": "--output",
+          "name": "output",
+          "short": "-o",
+          "type": "string",
+          "value_name": "FORMAT"
+        },
+        {
+          "description": "The same as --output json",
+          "flag": "--json",
+          "name": "json",
+          "type": "boolean",
+          "value_name": "JSON"
+        }
+      ],
+      "audience": "client",
+      "command": "grund secret list",
+      "destructive": false,
+      "dry_run": false,
+      "examples": [
+        "grund secret list --org acme"
+      ],
+      "mutates": false,
+      "output": {
+        "$ref": "#/$defs/grund.secret.v1.ListSecretsResponse"
+      },
+      "path": "secret list",
+      "rpcs": [
+        "grund.secret.v1.SecretService/ListSecrets"
+      ],
+      "summary": "The organisation's secrets: names and versions, never values"
+    },
+    {
+      "args": [
+        {
+          "description": "The context: an instance, its credential and organisation. Default: grund context use",
+          "env": "GRUND_CONTEXT",
+          "flag": "--context",
+          "name": "context",
+          "type": "string",
+          "value_name": "NAME"
+        },
+        {
+          "description": "The organisation. Default: grund org use, else the token's, else the only one",
+          "env": "GRUND_ORG",
+          "flag": "--org",
+          "name": "org",
+          "type": "string",
+          "value_name": "SLUG"
+        },
+        {
+          "description": "text (default), json or yaml. JSON goes to stdout, errors as JSON to stderr",
+          "enum": [
+            "text",
+            "json",
+            "yaml"
+          ],
+          "env": "GRUND_OUTPUT",
+          "flag": "--output",
+          "name": "output",
+          "short": "-o",
+          "type": "string",
+          "value_name": "FORMAT"
+        },
+        {
+          "description": "The same as --output json",
+          "flag": "--json",
+          "name": "json",
+          "type": "boolean",
+          "value_name": "JSON"
+        },
+        {
+          "description": "[a-z0-9][a-z0-9-]{0,62}",
+          "name": "name",
+          "positional": true,
+          "required": true,
+          "type": "string",
+          "value_name": "NAME"
+        },
+        {
+          "description": "Read the value from this file, not stdin",
+          "flag": "--from-file",
+          "name": "from_file",
+          "type": "string",
+          "value_name": "PATH"
+        },
+        {
+          "description": "Keep a final newline; by default one is dropped",
+          "flag": "--keep-newline",
+          "name": "keep_newline",
+          "type": "boolean",
+          "value_name": "KEEP_NEWLINE"
+        },
+        {
+          "description": "Show the request (the value redacted) instead of sending it",
+          "flag": "--dry-run",
+          "name": "dry_run",
+          "type": "boolean",
+          "value_name": "DRY_RUN"
+        }
+      ],
+      "audience": "client",
+      "command": "grund secret set",
+      "destructive": false,
+      "dry_run": true,
+      "examples": [
+        "printf %s \"$KEK\" | grund secret set keystone-kek --org acme",
+        "grund secret set tls-key --from-file key.pem --org acme"
+      ],
+      "mutates": true,
+      "output": {
+        "$ref": "#/$defs/grund.secret.v1.SetSecretResponse"
+      },
+      "path": "secret set",
+      "rpcs": [
+        "grund.secret.v1.SecretService/SetSecret"
+      ],
+      "stdin": "the secret's value, unless --from-file names a file",
+      "summary": "Store a new version of a secret, read from stdin or a file"
+    },
+    {
+      "args": [
+        {
+          "description": "The context: an instance, its credential and organisation. Default: grund context use",
+          "env": "GRUND_CONTEXT",
+          "flag": "--context",
+          "name": "context",
+          "type": "string",
+          "value_name": "NAME"
+        },
+        {
+          "description": "The organisation. Default: grund org use, else the token's, else the only one",
+          "env": "GRUND_ORG",
+          "flag": "--org",
+          "name": "org",
+          "type": "string",
+          "value_name": "SLUG"
+        },
+        {
+          "description": "text (default), json or yaml. JSON goes to stdout, errors as JSON to stderr",
+          "enum": [
+            "text",
+            "json",
+            "yaml"
+          ],
+          "env": "GRUND_OUTPUT",
+          "flag": "--output",
+          "name": "output",
+          "short": "-o",
+          "type": "string",
+          "value_name": "FORMAT"
+        },
+        {
+          "description": "The same as --output json",
+          "flag": "--json",
+          "name": "json",
+          "type": "boolean",
+          "value_name": "JSON"
+        },
+        {
+          "name": "name",
+          "positional": true,
+          "required": true,
+          "type": "string",
+          "value_name": "NAME"
+        },
+        {
+          "name": "new_name",
+          "positional": true,
+          "required": true,
+          "type": "string",
+          "value_name": "NEW_NAME"
+        },
+        {
+          "description": "Show the request instead of sending it",
+          "flag": "--dry-run",
+          "name": "dry_run",
+          "type": "boolean",
+          "value_name": "DRY_RUN"
+        }
+      ],
+      "audience": "client",
+      "command": "grund secret rename",
+      "destructive": false,
+      "dry_run": true,
+      "examples": [
+        "grund secret rename db-pass db-password --org acme"
+      ],
+      "mutates": true,
+      "output": {
+        "$ref": "#/$defs/grund.cli.v1.Done"
+      },
+      "path": "secret rename",
+      "rpcs": [
+        "grund.secret.v1.SecretService/RenameSecret"
+      ],
+      "summary": "Give a secret no live release uses a new name"
+    },
+    {
+      "args": [
+        {
+          "description": "The context: an instance, its credential and organisation. Default: grund context use",
+          "env": "GRUND_CONTEXT",
+          "flag": "--context",
+          "name": "context",
+          "type": "string",
+          "value_name": "NAME"
+        },
+        {
+          "description": "The organisation. Default: grund org use, else the token's, else the only one",
+          "env": "GRUND_ORG",
+          "flag": "--org",
+          "name": "org",
+          "type": "string",
+          "value_name": "SLUG"
+        },
+        {
+          "description": "text (default), json or yaml. JSON goes to stdout, errors as JSON to stderr",
+          "enum": [
+            "text",
+            "json",
+            "yaml"
+          ],
+          "env": "GRUND_OUTPUT",
+          "flag": "--output",
+          "name": "output",
+          "short": "-o",
+          "type": "string",
+          "value_name": "FORMAT"
+        },
+        {
+          "description": "The same as --output json",
+          "flag": "--json",
+          "name": "json",
+          "type": "boolean",
+          "value_name": "JSON"
+        },
+        {
+          "name": "name",
+          "positional": true,
+          "required": true,
+          "type": "string",
+          "value_name": "NAME"
+        },
+        {
+          "description": "Do not ask; needed when nobody can be asked",
+          "flag": "--yes",
+          "name": "yes",
+          "type": "boolean",
+          "value_name": "YES"
+        },
+        {
+          "description": "Show the request instead of sending it",
+          "flag": "--dry-run",
+          "name": "dry_run",
+          "type": "boolean",
+          "value_name": "DRY_RUN"
+        }
+      ],
+      "audience": "client",
+      "command": "grund secret delete",
+      "destructive": true,
+      "dry_run": true,
+      "examples": [
+        "grund secret delete old-token --org acme --yes"
+      ],
+      "mutates": true,
+      "output": {
+        "$ref": "#/$defs/grund.cli.v1.Done"
+      },
+      "path": "secret delete",
+      "rpcs": [
+        "grund.secret.v1.SecretService/DeleteSecret"
+      ],
+      "summary": "Delete a secret no live release uses, with every version"
+    },
+    {
+      "args": [
+        {
+          "description": "The context: an instance, its credential and organisation. Default: grund context use",
+          "env": "GRUND_CONTEXT",
+          "flag": "--context",
+          "name": "context",
+          "type": "string",
+          "value_name": "NAME"
+        },
+        {
+          "description": "The organisation. Default: grund org use, else the token's, else the only one",
+          "env": "GRUND_ORG",
+          "flag": "--org",
+          "name": "org",
+          "type": "string",
+          "value_name": "SLUG"
+        },
+        {
+          "description": "text (default), json or yaml. JSON goes to stdout, errors as JSON to stderr",
+          "enum": [
+            "text",
+            "json",
+            "yaml"
+          ],
+          "env": "GRUND_OUTPUT",
+          "flag": "--output",
+          "name": "output",
+          "short": "-o",
+          "type": "string",
+          "value_name": "FORMAT"
+        },
+        {
+          "description": "The same as --output json",
+          "flag": "--json",
+          "name": "json",
+          "type": "boolean",
+          "value_name": "JSON"
+        },
+        {
+          "name": "name",
+          "positional": true,
+          "required": true,
+          "type": "string",
+          "value_name": "NAME"
+        },
+        {
+          "default": "5",
+          "description": "How many of the newest versions to keep",
+          "flag": "--keep",
+          "name": "keep",
+          "type": "integer",
+          "value_name": "N"
+        },
+        {
+          "description": "Do not ask; needed when nobody can be asked",
+          "flag": "--yes",
+          "name": "yes",
+          "type": "boolean",
+          "value_name": "YES"
+        },
+        {
+          "description": "Show the request instead of sending it",
+          "flag": "--dry-run",
+          "name": "dry_run",
+          "type": "boolean",
+          "value_name": "DRY_RUN"
+        }
+      ],
+      "audience": "client",
+      "command": "grund secret prune",
+      "destructive": true,
+      "dry_run": true,
+      "examples": [
+        "grund secret prune keystone-kek --keep 3 --org acme --yes"
+      ],
+      "mutates": true,
+      "output": {
+        "$ref": "#/$defs/grund.secret.v1.PruneSecretResponse"
+      },
+      "path": "secret prune",
+      "rpcs": [
+        "grund.secret.v1.SecretService/PruneSecret"
+      ],
+      "summary": "Remove older versions no live release pins"
     },
     {
       "args": [

@@ -3,7 +3,7 @@
 
 use super::{
     Command, api, app_telemetry, apps, auth, bundle, contexts, domains, forest, here, machines,
-    members, notifications, orgs, registries, runs, selfdesc, server, stacks, system,
+    members, notifications, orgs, registries, runs, secrets, selfdesc, server, stacks, system,
     system_update, tokens, up, volumes,
 };
 use crate::{context::Ctx, error::CliResult, output::Output};
@@ -59,6 +59,7 @@ async fn organisation(
         Command::Member(command) => members::run_members(ctx, command.action).await?,
         Command::Notification(command) => notifications::run(ctx, command).await?,
         Command::Registry(command) => registries::run(ctx, command.action).await?,
+        Command::Secret(command) => secrets::run(ctx, command.action).await?,
         Command::Api(args) => api::run(ctx, args).await?,
         command => return describing(command, ctx, root, revision).await,
     }))

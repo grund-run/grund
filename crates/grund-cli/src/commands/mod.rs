@@ -17,6 +17,8 @@ pub mod notifications;
 pub mod orgs;
 pub mod registries;
 pub mod runs;
+pub mod secret_calls;
+pub mod secrets;
 pub mod selfdesc;
 pub mod server;
 pub mod stacks;
@@ -53,6 +55,8 @@ pub const CLIENT_NOUNS: &[&str] = &[
     "member",
     "notification",
     "registry",
+    "secret",
+    "secrets",
     "api",
     "completion",
     "describe",
@@ -104,6 +108,11 @@ pub enum Command {
     Notification(notifications::NotificationsCommand),
     #[command(about = "Private image registry logins")]
     Registry(registries::RegistriesCommand),
+    #[command(
+        about = "Organisation secrets stacks take by name",
+        visible_alias = "secrets"
+    )]
+    Secret(secrets::SecretsCommand),
     #[command(about = "Call any API procedure")]
     Api(api::ApiArgs),
     #[command(about = "Shell completion for bash, zsh, fish, elvish or PowerShell")]
@@ -151,6 +160,7 @@ impl Command {
             Command::Member(c) => &c.global,
             Command::Notification(c) => &c.global,
             Command::Registry(c) => &c.global,
+            Command::Secret(c) => &c.global,
             Command::Api(a) => &a.global,
             Command::Completion(a) => &a.global,
             Command::Describe(a) => &a.global,

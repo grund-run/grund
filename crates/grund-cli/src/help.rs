@@ -10,7 +10,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
         &["app", "stack", "volume", "domain", "registry", "forest"],
     ),
     ("MACHINES", &["machine"]),
-    ("ORGANISATION", &["org", "member", "notification"]),
+    ("ORGANISATION", &["org", "member", "secret", "notification"]),
     (
         "THIS COMPUTER",
         &[

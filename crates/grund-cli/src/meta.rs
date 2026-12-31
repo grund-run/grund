@@ -1057,6 +1057,43 @@ pub const LEAVES: &[Leaf] = &[
         &["grund registry remove ghcr.io --yes"],
     ),
     read(
+        "secret list",
+        "grund.secret.v1.ListSecretsResponse",
+        &["grund.secret.v1.SecretService/ListSecrets"],
+        &["grund secret list --org acme"],
+    ),
+    with_stdin(
+        write(
+            "secret set",
+            "grund.secret.v1.SetSecretResponse",
+            &["grund.secret.v1.SecretService/SetSecret"],
+            &[
+                "printf %s \"$KEK\" | grund secret set keystone-kek --org acme",
+                "grund secret set tls-key --from-file key.pem --org acme",
+            ],
+        ),
+        "the secret's value, unless --from-file names a file",
+    ),
+    write(
+        "secret rename",
+        "grund.cli.v1.Done",
+        &["grund.secret.v1.SecretService/RenameSecret"],
+        &["grund secret rename db-pass db-password --org acme"],
+    ),
+    destroy(
+        "secret delete",
+        &["grund.secret.v1.SecretService/DeleteSecret"],
+        &["grund secret delete old-token --org acme --yes"],
+    ),
+    Leaf {
+        output: "grund.secret.v1.PruneSecretResponse",
+        ..destroy(
+            "secret prune",
+            &["grund.secret.v1.SecretService/PruneSecret"],
+            &["grund secret prune keystone-kek --keep 3 --org acme --yes"],
+        )
+    },
+    read(
         "describe",
         "",
         &[],
