@@ -33,6 +33,8 @@ pub mod pages;
 pub mod placement;
 pub mod registries;
 pub mod resources;
+pub mod secret_forms;
+pub mod secrets;
 pub mod stacks;
 pub mod time;
 pub mod tokens;
@@ -279,6 +281,11 @@ pub fn router(state: State) -> Router {
             "/{org}/settings/registries/remove",
             post(registries::remove),
         )
+        .route(
+            "/{org}/settings/secrets",
+            get(secrets::secrets_page).post(secret_forms::set),
+        )
+        .route("/{org}/settings/secrets/delete", post(secret_forms::delete))
         .route("/{org}/settings/about", get(about::about_page))
         .route("/{org}/settings", get(orgs::settings_page))
         .route("/{org}/settings/rename", post(orgs::rename))

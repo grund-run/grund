@@ -128,6 +128,7 @@ pub(crate) fn organisation_tabs(
         ("members", "Members", "/members"),
         ("tokens", "API tokens", "/tokens"),
         ("registries", "Registries", "/registries"),
+        ("secrets", "Secrets", "/secrets"),
     ]
     .into_iter()
     .map(|(id, label, suffix)| OrganisationTab {

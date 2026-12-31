@@ -1265,7 +1265,7 @@ mod tests {
         }
     }
 
-    fn core_pages(viewer: &TypedViewer) -> [(&'static str, String); 5] {
+    fn core_pages(viewer: &TypedViewer) -> [(&'static str, String); 6] {
         use crate::templates::compiled::pages;
 
         [
@@ -1316,6 +1316,20 @@ mod tests {
                     password_error: String::new(),
                     host: String::new(),
                     username: String::new(),
+                }),
+            ),
+            (
+                "secrets",
+                pages::secrets::render(&crate::web::secrets::SecretsPage {
+                    viewer,
+                    csrf: "csrf",
+                    secrets: Vec::new(),
+                    notice: "",
+                    error: "",
+                    form_error: String::new(),
+                    name_error: String::new(),
+                    value_error: String::new(),
+                    name: String::new(),
                 }),
             ),
             (
@@ -1393,11 +1407,19 @@ mod tests {
                         "members",
                         "tokens",
                         "registries",
+                        "secrets",
                         "billing",
                         "about",
                     ]
                 } else {
-                    vec!["general", "members", "tokens", "registries", "about"]
+                    vec![
+                        "general",
+                        "members",
+                        "tokens",
+                        "registries",
+                        "secrets",
+                        "about",
+                    ]
                 };
                 assert_eq!(ids, expected);
                 for (_, html) in core_pages(&viewer) {
