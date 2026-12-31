@@ -20,6 +20,7 @@ use crate::{
 
 use super::app_telemetry::{self, LogOptions, LogsArgs, MetricOptions, MetricsArgs};
 
+mod deploy;
 mod prune;
 
 const SERVICE: &str = "grund.stack.v1.StackService";
@@ -480,50 +481,7 @@ pub async fn run(ctx: &Ctx, action: StacksAction) -> CliResult<Output> {
             let app = service_app(&api, &org, &stack, &service).await?;
             app_telemetry::metrics(&api, &org, MetricsArgs { app, options }).await
         }
-        StacksAction::Deploy(mut args) => {
-            let (yaml, definition) = read_definition(&args.file)?;
-            let preview_request = json!({"organisation": org, "yaml": yaml, "service": args.service.as_deref().unwrap_or_default(), "refreshTemplate": args.refresh_template.as_deref().unwrap_or_default()});
-            let preview = api
-                .call(&rpc("PreviewStack"), preview_request.clone())
-                .await?;
-            if args.mutation.dry_run {
-                return Ok(Output::fields(preview));
-            }
-            let expected = match args.mutation.expected_version {
-                Some(expected) => expected,
-                None if preview["preview"].is_object()
-                    && preview["preview"]["expectedVersion"].is_null() =>
-                {
-                    0
-                }
-                None => version(&preview["preview"]["expectedVersion"])?,
-            };
-            if expected == 0 && !args.secrets_stdin {
-                for (service, definition) in &definition.services {
-                    for name in definition.app.secrets.values() {
-                        let target = format!("{service}/{name}");
-                        if !args.secrets.contains(&target) {
-                            args.secrets.push(target);
-                        }
-                    }
-                }
-            }
-            let secrets = launch_secrets(ctx, &args)?;
-            let mut input = preview_request;
-            input["idempotencyKey"] = json!(
-                args.mutation
-                    .idempotency_key
-                    .clone()
-                    .unwrap_or_else(|| Uuid::now_v7().to_string())
-            );
-            if expected > 0 || args.mutation.expected_version.is_some() {
-                input["expectedVersion"] = json!(expected.to_string());
-            }
-            input["secrets"] = json!(secrets);
-            input["confirmedRemovals"] = json!(args.confirmed_removals);
-            let answer = api.call(&rpc("DeployStack"), input).await?;
-            finish(ctx, &api, &org, answer, &args.mutation, false).await
-        }
+        StacksAction::Deploy(args) => deploy::deploy(ctx, &api, &org, args).await,
         action => {
             let (name, options, method, service, revision, yes) = match action {
                 StacksAction::Restart {
