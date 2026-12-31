@@ -65,6 +65,12 @@ uuid = { version = "1", features = ["serde", "v4", "v5", "v7"] }
 
 # Keep runtime code at O3, but prioritize fast builds over cross-crate LTO.
 # Binary optimization can be revisited separately once build times are sane.
+# Line tables keep backtraces' file:line but drop variable and type debug
+# info, which is most of a debug build's size and link time. The test
+# profile inherits this.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release]
 opt-level = 3
 lto = false

@@ -20,7 +20,7 @@ pub struct Fixture {
     pub origin: Origin,
     pub mailpit: Option<Origin>,
     child: std::sync::Mutex<Option<Child>>,
-    database: Option<(String, String)>,
+    database: Option<super::test_database::TestDatabase>,
     settings: Vec<(String, String)>,
     log_path: Option<std::path::PathBuf>,
     lab: Option<std::sync::Arc<super::netlab::Lab>>,
@@ -32,43 +32,7 @@ impl Drop for Fixture {
             let _ = child.kill();
             let _ = child.wait();
         }
-        if let Some((admin, name)) = self.database.take() {
-            let _ = std::thread::spawn(move || {
-                let runtime = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()?;
-                runtime.block_on(async {
-                    let mut connection =
-                        <sqlx::PgConnection as sqlx::Connection>::connect(&admin).await?;
-                    sqlx::Executor::execute(
-                        &mut connection,
-                        sqlx::AssertSqlSafe(format!(
-                            "DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)"
-                        )),
-                    )
-                    .await?;
-                    Ok::<_, anyhow::Error>(())
-                })
-            })
-            .join();
-        }
     }
-}
-
-async fn fresh_database(admin: &str) -> anyhow::Result<(String, String)> {
-    let name = format!("grund_accept_{}", random_hex(8));
-    let mut connection = <sqlx::PgConnection as sqlx::Connection>::connect(admin)
-        .await
-        .with_context(|| format!("connect to GRUND_ACCEPT_DATABASE_URL ({admin})"))?;
-    sqlx::Executor::execute(
-        &mut connection,
-        sqlx::AssertSqlSafe(format!("CREATE DATABASE \"{name}\"")),
-    )
-    .await?;
-    let (base, _) = admin
-        .rsplit_once('/')
-        .context("GRUND_ACCEPT_DATABASE_URL has no database name")?;
-    Ok((format!("{base}/{name}"), name))
 }
 
 async fn allow_connections(admin: &str, name: &str, allow: bool) -> anyhow::Result<()> {
@@ -135,9 +99,10 @@ impl Fixture {
 
         let public_url = format!("http://127.0.0.1:{port}");
         let admin_url = env("GRUND_ACCEPT_DATABASE_URL").unwrap_or(DEFAULT_DATABASE_URL.into());
-        let (database_url, database_name) = fresh_database(&admin_url).await?;
+        let database = super::test_database::create(&admin_url, "grund", &random_hex(8)).await?;
+        let database_url = database.url.clone();
         if refusing {
-            allow_connections(&admin_url, &database_name, false).await?;
+            allow_connections(&admin_url, &database.name, false).await?;
         }
         let smtp_url = env("GRUND_ACCEPT_SMTP_URL").unwrap_or(DEFAULT_SMTP_URL.into());
         let mailpit_url = env("GRUND_ACCEPT_MAILPIT_URL").unwrap_or(DEFAULT_MAILPIT_URL.into());
@@ -175,7 +140,7 @@ impl Fixture {
             origin: Origin::parse(&public_url)?,
             mailpit: Some(Origin::parse(&mailpit_url)?),
             child: std::sync::Mutex::new(Some(child)),
-            database: Some((admin_url, database_name)),
+            database: Some(database),
             settings,
             log_path: Some(log_path),
             lab: None,
@@ -184,11 +149,11 @@ impl Fixture {
     }
 
     pub async fn database_accepts_connections(&self) -> anyhow::Result<()> {
-        let (admin, name) = self
+        let database = self
             .database
             .as_ref()
             .context("only a spawned instance has a database")?;
-        allow_connections(admin, name, true).await
+        allow_connections(&database.admin, &database.name, true).await
     }
 
     pub async fn becomes_ready_within(&self, within: Duration) -> anyhow::Result<Duration> {
@@ -217,7 +182,8 @@ impl Fixture {
         let listen = "127.0.0.1:8080";
         let port = lab.front_door(listen)?;
         let admin_url = env("GRUND_ACCEPT_DATABASE_URL").unwrap_or(DEFAULT_DATABASE_URL.into());
-        let (_, database_name) = fresh_database(&admin_url).await?;
+        let database = super::test_database::create(&admin_url, "grund", &random_hex(8)).await?;
+        let database_name = database.name.clone();
         let mailpit_url = env("GRUND_ACCEPT_MAILPIT_URL").unwrap_or(DEFAULT_MAILPIT_URL.into());
         let (user, _) = admin_url
             .split_once("://")
@@ -278,7 +244,7 @@ impl Fixture {
             origin,
             mailpit: Some(Origin::parse(&mailpit_url)?),
             child: std::sync::Mutex::new(None),
-            database: Some((admin_url, database_name)),
+            database: Some(database),
             settings,
             log_path: None,
             lab: Some(lab),
@@ -464,10 +430,11 @@ impl Fixture {
     }
 
     pub async fn database_away_for(&self, outage: Duration) -> anyhow::Result<()> {
-        let (admin, name) = self
+        let database = self
             .database
             .as_ref()
             .context("only a spawned instance has a database")?;
+        let (admin, name) = (&database.admin, &database.name);
         let mut connection = <sqlx::PgConnection as sqlx::Connection>::connect(admin).await?;
         let mut run = async |statement: String| {
             sqlx::Executor::execute(&mut connection, sqlx::AssertSqlSafe(statement)).await
@@ -507,9 +474,7 @@ impl Fixture {
     }
 
     pub fn database_url(&self) -> Option<String> {
-        let (admin, name) = self.database.as_ref()?;
-        let (base, _) = admin.rsplit_once('/')?;
-        Some(format!("{base}/{name}"))
+        Some(self.database.as_ref()?.url.clone())
     }
 
     async fn wait_until_live(&self, log: Option<&std::path::Path>) -> anyhow::Result<()> {

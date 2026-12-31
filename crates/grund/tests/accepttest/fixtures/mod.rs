@@ -1,5 +1,6 @@
 mod billing;
 pub mod client;
+mod database_name;
 mod fixture;
 mod insights;
 mod mail;
@@ -8,7 +9,11 @@ pub mod pebble;
 mod ports;
 mod registry;
 mod secrets;
+mod test_database;
 mod testcase;
+
+#[cfg(test)]
+mod database_name_tests;
 
 mod given;
 mod then;
