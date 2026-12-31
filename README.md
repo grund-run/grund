@@ -1135,7 +1135,14 @@ What a token can do:
   it still does. It cannot create stacks, add or remove services, set
   launch secrets or refresh templates. App-limited tokens can read a stack only
   when their allowlist covers those backing apps; organisation-wide deploy tokens
-  read every stack but change none. Neither scope reaches the account, sessions,
+  read every stack but change none. `release`, made only by an owner or admin
+  (`grund forest connect --org <org> --env <env>` makes one and prints the
+  `forest destination create` command that holds it), may only call
+  `PreviewStack`, `DeployStack`, `GetStack`, `ListStacks` and
+  `GetCurrentToken`: it creates and updates stacks, adds services and confirms
+  removals, and names secrets in the stack file, but never sends secret values,
+  deletes, restarts or rolls back stacks, or reaches apps, volumes, members,
+  machines, domains or billing. No scope reaches the account, sessions,
   tokens, or creating, renaming and deleting organisations: those get
   `permission_denied`.
 - It expires after 7, 30, 90 or 365 days, chosen when it is made. Owners and

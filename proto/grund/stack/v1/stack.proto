@@ -7,9 +7,13 @@ package grund.stack.v1;
 import "google/protobuf/timestamp.proto";
 
 // Members read stacks; owners and admins mutate them. Sessions retain their role
-// permissions. Stack changes require a full organisation token; deploy and
-// app-limited tokens are read-only and receive permission_denied with
-// "stack changes need a full token" for mutations. App-limited reads require
+// permissions. Restart, rollback, delete and restore require a full
+// organisation token; other tokens receive permission_denied with "stack
+// changes need a full token". DeployStack also accepts a deploy token
+// restricted to apps, for existing stacks whose every app it names, without
+// removals, launch secrets or template refreshes; and a release token, which
+// may create stacks and confirm removals but never send launch secrets. An
+// unrestricted deploy token reads stacks only. App-limited reads require
 // every owned app, including retained children and data, in the token allowlist.
 // Otherwise Get/Preview return not_found and List omits the stack before paging.
 // A scoped-token preview requires an existing authorised stack.
@@ -143,7 +147,7 @@ message DeployStackRequest {
   string idempotency_key = 6;
   repeated LaunchSecret secrets = 7;
   // Must exactly name the removed services from preview; omission never authorizes removal.
-  // Requires a signed-in owner/admin or a full organisation token.
+  // Requires a signed-in owner/admin, a full organisation token or a release token.
   repeated string confirmed_removals = 8;
 }
 message DeployStackResponse {

@@ -1,6 +1,8 @@
 //! Organisation-scoped stack reads and full-token or session-authorised changes.
 //! A deploy token restricted to apps may also redeploy an existing stack whose
-//! every backing app it names, which is how a release bot ships one stack.
+//! every backing app it names, which is how a release bot ships one stack. A
+//! release token (`release_scope`) previews, creates, updates and reads its
+//! organisation's stacks.
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use buffa::{MessageField, MessageView};
@@ -14,7 +16,7 @@ use uuid::Uuid;
 use crate::{
     api::{Principal, principal},
     services::{
-        OrganisationsState,
+        OrganisationsState, release_scope,
         stacks::{Error, InputSecret, Preview, ServiceView, StackView, StacksState, VolumeView},
         tokens::{TokenCaller, TokenScope},
     },
@@ -197,6 +199,7 @@ fn deploy_scope<'a>(
     };
     match (token.scope, token.apps.as_deref()) {
         (TokenScope::Full, None) => Ok(None),
+        (TokenScope::Release, None) => release_scope::deploy(input).map(|()| None),
         (TokenScope::Deploy, Some(apps)) => {
             if !input.confirmed_removals.is_empty()
                 || !input.secrets.is_empty()
