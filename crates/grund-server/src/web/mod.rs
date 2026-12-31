@@ -25,6 +25,7 @@ pub mod browser;
 pub mod device;
 pub mod domains;
 pub mod install;
+pub mod login;
 pub mod machine_detail;
 pub mod machines;
 pub mod notifications;
@@ -39,6 +40,7 @@ pub mod secrets;
 pub mod signup;
 pub mod signup_answers;
 pub mod signup_form;
+pub mod signup_requests;
 pub mod stacks;
 pub mod time;
 pub mod tokens;
@@ -117,7 +119,7 @@ pub fn router(state: State) -> Router {
         .route("/health/ready", get(health::ready))
         .route(grund_config::app::file::SCHEMA_PATH, get(assets::schema))
         .route("/", get(orgs::landing))
-        .route("/login", get(pages::login_form).post(pages::login))
+        .route("/login", get(login::login_form).post(login::login))
         .route("/logout", post(pages::logout))
         .route("/signup", get(signup::signup_form).post(signup::signup))
         .route("/signup/sent", get(signup_answers::signup_sent))
@@ -133,6 +135,11 @@ pub fn router(state: State) -> Router {
             get(pages::reset_confirm_form).post(pages::reset_confirm),
         )
         .route("/settings/sessions", get(pages::sessions_page))
+        .route("/settings/signup-requests", get(signup_requests::page))
+        .route(
+            "/settings/signup-requests/{username}/{action}",
+            post(signup_requests::decide),
+        )
         .route("/device", get(device::device_page).post(device::decide))
         .route(
             "/settings/sessions/revoke-others",

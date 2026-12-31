@@ -3,6 +3,7 @@
 use axum::{extract::State as AxumState, http::StatusCode};
 
 use crate::{
+    signup_approval::mode::SignupMode,
     state::State,
     web::{
         browser::Browser,
@@ -43,13 +44,25 @@ pub fn no_owner(state: &State, browser: &Browser) -> PageResult {
     )
 }
 
+/// After a sign-up, a bot's honeypot answer, or a known address: the same
+/// page for all of them, worded for the sign-up mode.
 pub async fn signup_sent(AxumState(state): AxumState<State>, browser: Browser) -> PageResult {
+    let (title, text) = match state.config.signup.mode() {
+        SignupMode::Approval => (
+            "Your sign-up waits for approval",
+            "An admin of this grund reviews each sign-up. Once yours is accepted, we email you a link to confirm your address; then sign in.",
+        ),
+        SignupMode::Open | SignupMode::Closed => (
+            "Check your inbox",
+            "We sent a link to the address you entered. Open it to confirm your email, then sign in. It works for 24 hours.",
+        ),
+    };
     message(
         &state,
         &browser,
         StatusCode::OK,
-        "Check your inbox",
-        "We sent a link to the address you entered. Open it to confirm your email, then sign in. It works for 24 hours.",
+        title,
+        text,
         Some(("/login", "Sign in")),
     )
 }

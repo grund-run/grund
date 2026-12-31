@@ -4,6 +4,7 @@
 //! instance's database is the operator; nothing here is reachable over HTTP.
 
 pub mod prune;
+pub mod requests;
 pub mod verify;
 
 use clap::{Args, Subcommand};
@@ -23,6 +24,13 @@ pub enum AccountAdmin {
     Prune(prune::PruneAccountsCommand),
     /// Confirm an account's address, as its verification link would.
     Verify(verify::VerifyAccountCommand),
+    /// List the sign-ups waiting for an admin (GRUND_SIGNUP_MODE=approval).
+    Requests(requests::Connection),
+    /// Accept a waiting sign-up: its verification link is mailed.
+    Accept(requests::DecideCommand),
+    /// Reject a waiting sign-up: the account is removed and nothing is
+    /// mailed.
+    Reject(requests::DecideCommand),
 }
 
 /// Runs `grund account-admin`.
@@ -30,5 +38,8 @@ pub async fn run(command: AccountAdminCommand) -> anyhow::Result<()> {
     match command.command {
         AccountAdmin::Prune(command) => prune::run(command).await,
         AccountAdmin::Verify(command) => verify::run(command).await,
+        AccountAdmin::Requests(connection) => requests::list(connection).await,
+        AccountAdmin::Accept(command) => requests::accept(command).await,
+        AccountAdmin::Reject(command) => requests::reject(command).await,
     }
 }

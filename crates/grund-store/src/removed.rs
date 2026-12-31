@@ -13,15 +13,16 @@ pub fn placeholder(id: Uuid) -> String {
     format!("removed-{}", &id.simple().to_string()[8..])
 }
 
-/// Frees a removed account's username, at `version`.
+/// Frees a removed account's username and ends any sign-up request it
+/// had, at `version`.
 pub async fn apply_account(
     connection: &mut PgConnection,
     account_id: Uuid,
     version: i64,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "UPDATE grund_accounts SET username = $2, stream_version = $3 \
-         WHERE account_id = $1 AND stream_version < $3",
+        "UPDATE grund_accounts SET username = $2, approval_requested_at = NULL, \
+           stream_version = $3 WHERE account_id = $1 AND stream_version < $3",
     )
     .bind(account_id)
     .bind(placeholder(account_id))

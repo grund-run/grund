@@ -48,6 +48,7 @@ const ACTIONS: &[(&str, &str)] = &[
     ("operator.migration_failed", "Migration settle failed:"),
     ("operator.lease_failed", "Lease failed:"),
     ("operator.signup_cap_reached", "Daily sign-up cap reached:"),
+    ("operator.signup_requested", "Sign-up waiting for approval:"),
 ];
 
 const MEMBER_KINDS: &[&str] = &[
@@ -67,6 +68,7 @@ const OPERATOR_KINDS: &[&str] = &[
     "operator.migration_failed",
     "operator.lease_failed",
     "operator.signup_cap_reached",
+    "operator.signup_requested",
 ];
 
 fn permitted(kind: &str, operator: bool) -> bool {

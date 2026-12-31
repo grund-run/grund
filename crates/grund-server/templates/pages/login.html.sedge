@@ -1,6 +1,6 @@
 use crate::templates::compiled::layouts::Auth;
 use crate::templates::compiled::components::{AuthHead, Form, Banner, Field, Button, Foot, Icon, HiddenField, OrDivider};
-props crate::web::pages::LoginPage<'_> { csrf, login, error, notice, return_to, providers, signup_enabled };
+props crate::web::login::LoginPage<'_> { csrf, login, error, notice, return_to, providers, signup_open };
 
 <Auth title="Sign in">
   <AuthHead title="Sign in" />
@@ -22,6 +22,6 @@ props crate::web::pages::LoginPage<'_> { csrf, login, error, notice, return_to, 
   }}
   <Foot>
     <p><a href="/reset">Forgot your password?</a></p>
-    {if *signup_enabled { <p>New to grund? <a href="/signup">Create an account</a></p> }}
+    {if *signup_open { <p>New to grund? <a href="/signup">Create an account</a></p> }}
   </Foot>
 </Auth>

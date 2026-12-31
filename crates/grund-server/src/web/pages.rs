@@ -15,14 +15,14 @@ use uuid::Uuid;
 use crate::{
     services::{
         accounts::{
-            AccountsState, FieldErrors, LoginOutcome, OwnerSignupOutcome, ResetOutcome,
-            ResetRequestOutcome, SignupForm,
+            AccountsState, FieldErrors, OwnerSignupOutcome, ResetOutcome, ResetRequestOutcome,
+            SignupForm,
         },
         organisations::OrganisationsState,
         sessions::{Session, SessionsState},
     },
     state::State,
-    web::browser::Browser,
+    web::{browser::Browser, login::notice_page},
 };
 
 /// A page, or why it could not be served.
@@ -179,16 +179,6 @@ pub struct AppSearch {
     pub q: String,
     pub sort: String,
     pub view: String,
-}
-
-pub struct LoginPage<'a> {
-    pub csrf: &'a str,
-    pub login: &'a str,
-    pub error: &'a str,
-    pub notice: &'a str,
-    pub return_to: &'a str,
-    pub providers: &'a [crate::extension::LoginProvider],
-    pub signup_enabled: bool,
 }
 
 pub struct SignupOwnerPage<'a> {
@@ -513,150 +503,6 @@ pub struct Notice {
     pub error: String,
 }
 
-#[derive(Deserialize, Default)]
-pub struct LoginQuery {
-    return_to: Option<String>,
-}
-
-pub async fn login_form(
-    AxumState(state): AxumState<State>,
-    browser: Browser,
-    Query(query): Query<LoginQuery>,
-) -> PageResult {
-    if browser.session.is_some() {
-        return Ok(redirect(
-            safe_return_to(query.return_to.as_deref())
-                .as_deref()
-                .unwrap_or("/"),
-        ));
-    }
-    login_page(
-        &state,
-        &browser,
-        StatusCode::OK,
-        "",
-        None,
-        None,
-        safe_return_to(query.return_to.as_deref()),
-    )
-}
-
-fn login_page(
-    state: &State,
-    browser: &Browser,
-    status: StatusCode,
-    login: &str,
-    error: Option<&str>,
-    notice: Option<&str>,
-    return_to: Option<String>,
-) -> PageResult {
-    let csrf = browser.csrf_token();
-    let providers: Vec<_> = state
-        .extensions
-        .iter()
-        .flat_map(|extension| extension.login_providers(state))
-        .collect();
-    render_typed(
-        browser,
-        status,
-        crate::templates::compiled::pages::login::render(&LoginPage {
-            csrf: &csrf,
-            login,
-            error: error.unwrap_or_default(),
-            notice: notice.unwrap_or_default(),
-            return_to: return_to.as_deref().unwrap_or_default(),
-            providers: &providers,
-            signup_enabled: state.config.signup_enabled,
-        }),
-    )
-}
-
-#[derive(Deserialize)]
-pub struct LoginForm {
-    #[serde(default)]
-    csrf: String,
-    #[serde(default)]
-    login: String,
-    #[serde(default)]
-    password: String,
-    return_to: Option<String>,
-}
-
-/// One answer for "no such account" and "wrong password".
-pub const INVALID_LOGIN: &str = "That email, username or password is not right.";
-
-pub async fn login(
-    AxumState(state): AxumState<State>,
-    browser: Browser,
-    Form(form): Form<LoginForm>,
-) -> PageResult {
-    if !browser.form_is_genuine(&form.csrf) {
-        return forged(&state, &browser);
-    }
-    let return_to = safe_return_to(form.return_to.as_deref());
-    match state
-        .accounts()
-        .log_in(&form.login, &form.password, &browser.meta())
-        .await?
-    {
-        LoginOutcome::SignedIn { account_id } => {
-            let response = start_session(
-                &state,
-                &browser,
-                account_id,
-                return_to.as_deref().unwrap_or("/"),
-            )
-            .await?;
-            tracing::info!(%account_id, "signed in");
-            Ok(response)
-        }
-        LoginOutcome::Invalid => login_page(
-            &state,
-            &browser,
-            StatusCode::OK,
-            &form.login,
-            Some(INVALID_LOGIN),
-            None,
-            return_to,
-        ),
-        LoginOutcome::Locked => login_page(
-            &state,
-            &browser,
-            StatusCode::TOO_MANY_REQUESTS,
-            &form.login,
-            Some(
-                "Too many attempts for this account. Try again in 15 minutes, or reset your password.",
-            ),
-            None,
-            return_to,
-        ),
-        LoginOutcome::RateLimited => login_page(
-            &state,
-            &browser,
-            StatusCode::TOO_MANY_REQUESTS,
-            &form.login,
-            Some("Too many attempts from your network. Try again in a few minutes."),
-            None,
-            return_to,
-        ),
-        LoginOutcome::Unverified => {
-            let back = return_to.map(|target| {
-                let query = serde_urlencoded::to_string([("return_to", target)])
-                    .expect("a return path can be URL encoded");
-                format!("/login?{query}")
-            });
-            message(
-                &state,
-                &browser,
-                StatusCode::OK,
-                "Confirm your email first",
-                "We sent a new link to the address on your account. Open it, then sign in again.",
-                Some((back.as_deref().unwrap_or("/login"), "Back to sign in")),
-            )
-        }
-    }
-}
-
 /// Signs the browser in as `account_id` (a new session, replacing any it
 /// had) and redirects to `to`.
 pub async fn start_session(
@@ -691,7 +537,7 @@ pub async fn start_session(
 #[derive(Deserialize)]
 pub struct CsrfForm {
     #[serde(default)]
-    csrf: String,
+    pub csrf: String,
 }
 
 pub async fn logout(
@@ -864,14 +710,10 @@ pub async fn verify(
         .verify_email(&form.token, &browser.meta())
         .await?
     {
-        return login_page(
+        return notice_page(
             &state,
             &browser,
-            StatusCode::OK,
-            "",
-            None,
-            Some("Your email is confirmed. Sign in to continue."),
-            None,
+            "Your email is confirmed. Sign in to continue.",
         );
     }
     verify_page(&browser, StatusCode::GONE, "", false)
@@ -996,15 +838,8 @@ pub async fn reset_confirm(
         .await?
     {
         ResetOutcome::Done => {
-            let mut response = login_page(
-                &state,
-                &browser,
-                StatusCode::OK,
-                "",
-                None,
-                Some("Your password is set. Sign in with it."),
-                None,
-            )?;
+            let mut response =
+                notice_page(&state, &browser, "Your password is set. Sign in with it.")?;
             let jar = browser.jar();
             response
                 .headers_mut()

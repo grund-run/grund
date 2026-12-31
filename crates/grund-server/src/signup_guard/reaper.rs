@@ -4,11 +4,13 @@
 //! username is free again. Runs at start and every ten minutes, and only
 //! for sign-ups registered since its first pass recorded that it is active:
 //! the backlog from before goes through `grund account-admin prune`.
+//! Sign-up requests no admin decided on within the same TTL are removed
+//! too (grund-docs design/signup-protection.md §8).
 
 use std::time::Duration;
 
 use grund_domain::removal::Removal;
-use grund_store::{account_removal, unconfirmed_cleanup};
+use grund_store::{account_removal, signup_requests, unconfirmed_cleanup};
 use notmad::{Component, ComponentInfo, MadError};
 use tokio_util::sync::CancellationToken;
 
@@ -46,24 +48,27 @@ impl Reaper {
         let mut removed = 0;
         let found = account_removal::unconfirmed(pool, self.ttl_hours, Some(since), BATCH).await?;
         for candidate in found {
-            removed += usize::from(self.decide(&candidate).await);
+            removed += usize::from(self.decide(&candidate, Removal::Unconfirmed).await);
+        }
+        for candidate in signup_requests::expired(pool, self.ttl_hours, BATCH).await? {
+            removed += usize::from(self.decide(&candidate, Removal::Expired).await);
         }
         Ok(removed)
     }
 }
 
 impl Reaper {
-    async fn decide(&self, candidate: &account_removal::Candidate) -> bool {
+    async fn decide(&self, candidate: &account_removal::Candidate, reason: Removal) -> bool {
         let (account_id, username) = (candidate.account_id, &candidate.username);
-        match self.remover.remove(candidate, Removal::Unconfirmed).await {
+        match self.remover.remove(candidate, reason).await {
             Ok(removed) => {
                 if !removed {
-                    tracing::info!(%account_id, username, "kept an unconfirmed sign-up: it changed since it was found");
+                    tracing::info!(%account_id, username, ?reason, "kept a sign-up: it changed since it was found");
                 }
                 removed
             }
             Err(error) => {
-                tracing::warn!(%account_id, username, error = %error, "could not remove an unconfirmed sign-up; retrying next pass");
+                tracing::warn!(%account_id, username, error = %error, ?reason, "could not remove a sign-up; retrying next pass");
                 false
             }
         }

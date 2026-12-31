@@ -1,6 +1,7 @@
 //! Removing an account and the personal organisation made with it: a
 //! sign-up that never confirmed its address (grund-docs
-//! design/signup-protection.md §5), or an account the operator names. Both
+//! design/signup-protection.md §5), a sign-up request rejected or left
+//! undecided (§8), or an account the operator names. Both
 //! end together and their names become free.
 //!
 //! Both decisions answer with no events, not an error, when the aggregate
@@ -24,12 +25,23 @@ pub enum Removal {
     Unconfirmed,
     /// Named by the operator (`grund prune-accounts --account`).
     Operator,
+    /// A sign-up request an admin rejected.
+    Rejected,
+    /// A sign-up request no admin decided on within
+    /// GRUND_UNVERIFIED_ACCOUNT_TTL.
+    Expired,
 }
 
 /// `Removed` for an account; nothing when an unconfirmed removal meets a
-/// confirmed address.
+/// confirmed address, or a rejected or expired request meets an account no
+/// longer waiting for approval.
 pub fn remove_account(account: &Account, reason: Removal, at: DateTime<Utc>) -> Vec<AccountEvent> {
-    if reason == Removal::Unconfirmed && account.is_email_verified() {
+    let stale = match reason {
+        Removal::Unconfirmed => account.is_email_verified(),
+        Removal::Rejected | Removal::Expired => !account.awaiting_approval,
+        Removal::Operator => false,
+    };
+    if stale {
         return Vec::new();
     }
     vec![AccountEvent::Removed {

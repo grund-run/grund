@@ -34,8 +34,30 @@ use grund_server::{
         outbox::wake as outbox_wake,
         passwords::{Passwords, PasswordsState},
     },
+    signup_approval::{alert, gate, mode::SignupMode},
     state::State,
 };
+
+fn completed(created: Result<(), WorkError>, account_id: Uuid) -> anyhow::Result<CompleteOutcome> {
+    match created {
+        Ok(()) => Ok(CompleteOutcome::SignIn(account_id)),
+        Err(error) if organisations::is_instance_taken(&error) => {
+            Ok(CompleteOutcome::Invalid(INVITE_ONLY.into()))
+        }
+        Err(error) if error.unique_violation().is_some() => Ok(CompleteOutcome::Invalid(
+            "That username or identity is already in use. Start again.".into(),
+        )),
+        Err(error) => Err(error.into()),
+    }
+}
+
+struct NewSocialAccount<'a> {
+    account_id: Uuid,
+    username: &'a Username,
+    email: &'a EmailAddress,
+    home: Home,
+    waits: bool,
+}
 
 /// Why a social sign-up is refused on a `single` instance that has its admin.
 pub const INVITE_ONLY: &str = "This grund is invite-only. Ask its admin to invite your address, then open the link in the mail.";
@@ -594,10 +616,9 @@ impl Social {
             Ok(username) => username,
             Err(error) => return Ok(CompleteOutcome::Invalid(format!("{error}."))),
         };
-        let home = organisations::plan_home(&self.state).await?;
-        if home.is_closed() {
+        let Some(home) = self.open_home().await? else {
             return Ok(CompleteOutcome::Invalid(INVITE_ONLY.into()));
-        }
+        };
         if grund_store::organisations::slug_taken(&self.state.pool, username.as_str()).await? {
             return Ok(CompleteOutcome::Invalid("That username is taken.".into()));
         }
@@ -609,77 +630,70 @@ impl Social {
             return Ok(CompleteOutcome::Expired);
         };
         let account_id = Uuid::now_v7();
-        match self
-            .create(account_id, &username, &email, &pending, home, meta)
-            .await
-        {
-            Ok(()) => Ok(CompleteOutcome::SignIn(account_id)),
-            Err(error) if organisations::is_instance_taken(&error) => {
-                Ok(CompleteOutcome::Invalid(INVITE_ONLY.into()))
-            }
-            Err(error) if error.unique_violation().is_some() => Ok(CompleteOutcome::Invalid(
-                "That username or identity is already in use. Start again.".into(),
-            )),
-            Err(error) => Err(error.into()),
-        }
+        let waits = gate::waits(&self.state, email.normalized()).await?;
+        let new = NewSocialAccount {
+            account_id,
+            username: &username,
+            email: &email,
+            home,
+            waits,
+        };
+        completed(self.create(&new, &pending, meta).await, account_id)
+    }
+
+    /// Where a new account's organisation goes; none while sign-up is closed.
+    pub async fn open_home(&self) -> anyhow::Result<Option<Home>> {
+        let home = organisations::plan_home(&self.state).await?;
+        let closed = home.is_closed() || self.state.config.signup.mode() == SignupMode::Closed;
+        Ok((!closed).then_some(home))
     }
 
     async fn create(
         &self,
-        account_id: Uuid,
-        username: &Username,
-        email: &EmailAddress,
+        new: &NewSocialAccount<'_>,
         pending: &social::Pending,
-        home: Home,
         meta: &RequestMeta,
     ) -> Result<(), WorkError> {
-        let organisation_id = home.organisation_id().unwrap_or_else(Uuid::now_v7);
+        let (account_id, username, email) = (new.account_id, new.username, new.email);
         let identity_id = Uuid::now_v7();
         let now = Utc::now();
         let mut work = Work::begin(&self.state.events, meta.request_id, "social-signup").await?;
-        work.account(
-            account_id,
-            AccountCommand::Register {
-                username: username.clone(),
-                organisation_id,
-                method: RegistrationMethod::Social {
-                    provider: pending.provider.clone(),
-                },
-                at: now,
-            },
-        )
-        .await?;
-        work.account(
-            account_id,
+        let organisation_id = new.home.organisation_id().unwrap_or_else(Uuid::now_v7);
+        let provider = pending.provider.clone();
+        let register = AccountCommand::Register {
+            username: username.clone(),
+            organisation_id,
+            method: RegistrationMethod::Social { provider },
+            at: now,
+        };
+        let request = new
+            .waits
+            .then_some(AccountCommand::RequestApproval { at: now });
+        let commands = [
             AccountCommand::VerifyEmail {
                 email_digest: crypto::email_digest(email.normalized()),
                 at: now,
             },
-        )
-        .await?;
-        work.account(
-            account_id,
             AccountCommand::LinkIdentity {
                 provider: pending.provider.clone(),
                 identity_id,
                 at: now,
             },
-        )
-        .await?;
-        organisations::create_home(&self.state, &mut work, home, account_id, username, now).await?;
-        accounts::insert_email(work.sql(), account_id, email.as_str(), email.normalized()).await?;
-        accounts::insert_identity(
-            work.sql(),
-            identity_id,
-            &pending.provider,
-            &pending.subject,
-            account_id,
-        )
-        .await?;
-        account_events::queue_account(&self.state, work.sql(), account_id, &pending.provider)
+        ];
+        for command in std::iter::once(register).chain(request).chain(commands) {
+            work.account(account_id, command).await?;
+        }
+        organisations::create_home(&self.state, &mut work, new.home, account_id, username, now)
             .await?;
+        accounts::insert_email(work.sql(), account_id, email.as_str(), email.normalized()).await?;
+        let (provider, subject) = (&pending.provider, &pending.subject);
+        accounts::insert_identity(work.sql(), identity_id, provider, subject, account_id).await?;
+        account_events::queue_account(&self.state, work.sql(), account_id, provider).await?;
         work.commit().await?;
-        tracing::info!(%account_id, provider = %pending.provider, "account created by social sign-in");
+        tracing::info!(%account_id, provider = %pending.provider, waits = new.waits, "account created by social sign-in");
+        if new.waits {
+            alert::requested(&self.state, username.as_str()).await;
+        }
         if self.state.config.account_events.enabled() {
             outbox_wake(&self.state).await;
         }

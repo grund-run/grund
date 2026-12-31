@@ -5,6 +5,7 @@
 //! is served, and both are idempotent and serialised by advisory locks, so
 //! replicas starting together are safe.
 
+pub mod account_projection;
 pub mod account_removal;
 pub mod accounts;
 pub mod agent_updates;
@@ -32,6 +33,7 @@ pub mod organisation_secret_changes;
 pub mod organisation_secrets;
 pub mod organisations;
 pub mod outbox;
+pub mod outbox_kind;
 pub mod projections;
 pub mod registry_credentials;
 pub mod relays;
@@ -42,6 +44,7 @@ pub mod run_secret_pins;
 pub mod runs;
 pub mod sessions;
 pub mod setup_links;
+pub mod signup_requests;
 pub mod social;
 pub mod stack_inventory;
 pub mod stack_owners;

@@ -60,6 +60,16 @@ pub enum AccountEvent {
         reason: crate::removal::Removal,
         removed_at: DateTime<Utc>,
     },
+    /// Signed up while sign-up waits for an admin: nothing is mailed to it
+    /// and it cannot sign in until it is `Approved` (grund-docs
+    /// design/signup-protection.md §8).
+    ApprovalRequested { requested_at: DateTime<Utc> },
+    /// An admin accepted the sign-up request. `approved_by` is the admin's
+    /// account, none for the operator's `grund account-admin accept`.
+    Approved {
+        approved_by: Option<Uuid>,
+        approved_at: DateTime<Utc>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,6 +90,9 @@ pub struct Account {
     pub verified_email_digest: Option<String>,
     pub identities: Vec<LinkedIdentity>,
     pub password_changes: u32,
+    /// Waiting for an admin to accept its sign-up request.
+    #[serde(default)]
+    pub awaiting_approval: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,22 +132,28 @@ impl mire::Aggregate for Account {
                 self.password_changes = self.password_changes.saturating_add(1);
             }
             AccountEvent::Removed { .. } => self.status = AccountStatus::Removed,
+            AccountEvent::ApprovalRequested { .. } => self.awaiting_approval = true,
+            AccountEvent::Approved { .. } => self.awaiting_approval = false,
             AccountEvent::IdentityLinked {
                 provider,
                 identity_id,
                 ..
-            } => {
-                if !self
-                    .identities
-                    .iter()
-                    .any(|i| i.identity_id == *identity_id)
-                {
-                    self.identities.push(LinkedIdentity {
-                        provider: provider.clone(),
-                        identity_id: *identity_id,
-                    });
-                }
-            }
+            } => self.link(provider, *identity_id),
+        }
+    }
+}
+
+impl Account {
+    fn has_identity(&self, identity_id: Uuid) -> bool {
+        self.identities.iter().any(|i| i.identity_id == identity_id)
+    }
+
+    fn link(&mut self, provider: &str, identity_id: Uuid) {
+        if !self.has_identity(identity_id) {
+            self.identities.push(LinkedIdentity {
+                provider: provider.to_string(),
+                identity_id,
+            });
         }
     }
 }
@@ -171,6 +190,10 @@ pub enum AccountCommand {
         reason: crate::removal::Removal,
         at: DateTime<Utc>,
     },
+    /// Marks a new sign-up as waiting for an admin.
+    RequestApproval { at: DateTime<Utc> },
+    /// Accepts a waiting sign-up; nothing if it is not waiting.
+    Approve { by: Option<Uuid>, at: DateTime<Utc> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -187,7 +210,6 @@ impl mire::Command for AccountCommand {
     type Events = Vec<AccountEvent>;
 
     fn handle(self, account: &Account) -> Result<Vec<AccountEvent>, AccountError> {
-        let exists = account.status == AccountStatus::Active;
         match self {
             AccountCommand::Register {
                 username,
@@ -195,7 +217,7 @@ impl mire::Command for AccountCommand {
                 method,
                 at,
             } => {
-                if exists {
+                if account.status == AccountStatus::Active {
                     return Err(AccountError::AlreadyRegistered);
                 }
                 Ok(vec![AccountEvent::Registered {
@@ -205,147 +227,52 @@ impl mire::Command for AccountCommand {
                     registered_at: at,
                 }])
             }
-            _ if !exists => Err(AccountError::NotFound),
+            _ if account.status != AccountStatus::Active => Err(AccountError::NotFound),
+            command => Ok(command.decide(account)),
+        }
+    }
+}
+
+impl AccountCommand {
+    fn decide(self, account: &Account) -> Vec<AccountEvent> {
+        match self {
+            AccountCommand::Register { .. } => Vec::new(),
             AccountCommand::Remove { reason, at } => {
-                Ok(crate::removal::remove_account(account, reason, at))
+                crate::removal::remove_account(account, reason, at)
             }
+            AccountCommand::RequestApproval { at } => crate::approval::request(account, at),
+            AccountCommand::Approve { by, at } => crate::approval::approve(account, by, at),
             AccountCommand::VerifyEmail { email_digest, at } => {
                 if account.verified_email_digest.as_deref() == Some(email_digest.as_str()) {
-                    return Ok(vec![]);
+                    return Vec::new();
                 }
-                Ok(vec![AccountEvent::EmailVerified {
+                vec![AccountEvent::EmailVerified {
                     email_digest,
                     verified_at: at,
-                }])
+                }]
             }
-            AccountCommand::ChangePassword { reason, at } => {
-                Ok(vec![AccountEvent::PasswordChanged {
-                    reason,
-                    changed_at: at,
-                }])
-            }
+            AccountCommand::ChangePassword { reason, at } => vec![AccountEvent::PasswordChanged {
+                reason,
+                changed_at: at,
+            }],
             AccountCommand::LinkIdentity {
                 provider,
                 identity_id,
                 at,
             } => {
-                if account
-                    .identities
-                    .iter()
-                    .any(|i| i.identity_id == identity_id)
-                {
-                    return Ok(vec![]);
+                if account.has_identity(identity_id) {
+                    return Vec::new();
                 }
-                Ok(vec![AccountEvent::IdentityLinked {
+                vec![AccountEvent::IdentityLinked {
                     provider,
                     identity_id,
                     linked_at: at,
-                }])
+                }]
             }
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use mire::{AggregateRoot, Command};
-
-    use super::*;
-
-    fn at() -> DateTime<Utc> {
-        DateTime::from_timestamp(1_790_000_000, 0).unwrap()
-    }
-
-    fn registered() -> AggregateRoot<Account> {
-        let mut root = AggregateRoot::<Account>::new("a");
-        root.execute(AccountCommand::Register {
-            username: Username::parse("kasper").unwrap(),
-            organisation_id: Uuid::nil(),
-            method: RegistrationMethod::Password,
-            at: at(),
-        })
-        .unwrap();
-        root
-    }
-
-    #[test]
-    fn registering_twice_is_refused_and_records_nothing() {
-        let mut root = registered();
-        let error = root
-            .execute(AccountCommand::Register {
-                username: Username::parse("other").unwrap(),
-                organisation_id: Uuid::nil(),
-                method: RegistrationMethod::Password,
-                at: at(),
-            })
-            .unwrap_err();
-        assert_eq!(error, AccountError::AlreadyRegistered);
-        assert_eq!(root.pending_count(), 1);
-        assert_eq!(root.state.username.as_ref().unwrap().as_str(), "kasper");
-    }
-
-    #[test]
-    fn verifying_the_same_address_again_records_nothing() {
-        let mut root = registered();
-        let verify = || AccountCommand::VerifyEmail {
-            email_digest: "d".into(),
-            at: at(),
-        };
-        root.execute(verify()).unwrap();
-        root.execute(verify()).unwrap();
-        assert_eq!(root.pending_count(), 2);
-        assert!(root.state.is_email_verified());
-    }
-
-    #[test]
-    fn nothing_but_registration_applies_to_an_account_that_does_not_exist() {
-        let account = Account::default();
-        let error = AccountCommand::ChangePassword {
-            reason: PasswordChangeReason::Reset,
-            at: at(),
-        }
-        .handle(&account)
-        .unwrap_err();
-        assert_eq!(error, AccountError::NotFound);
-    }
-
-    #[test]
-    fn linking_the_same_identity_twice_links_it_once() {
-        let mut root = registered();
-        let id = Uuid::now_v7();
-        for _ in 0..2 {
-            root.execute(AccountCommand::LinkIdentity {
-                provider: "github".into(),
-                identity_id: id,
-                at: at(),
-            })
-            .unwrap();
-        }
-        assert_eq!(root.state.identities.len(), 1);
-        assert_eq!(root.pending_count(), 2);
-    }
-
-    #[test]
-    fn the_state_round_trips_as_its_own_snapshot() {
-        let mut root = registered();
-        root.execute(AccountCommand::VerifyEmail {
-            email_digest: "d".into(),
-            at: at(),
-        })
-        .unwrap();
-        let json = serde_json::to_value(&root.state).unwrap();
-        let back: Account = serde_json::from_value(json).unwrap();
-        assert_eq!(back, root.state);
-    }
-
-    #[test]
-    fn events_serialise_with_a_type_tag_and_no_address() {
-        let event = AccountEvent::EmailVerified {
-            email_digest: "abc".into(),
-            verified_at: at(),
-        };
-        let json = serde_json::to_value(&event).unwrap();
-        assert_eq!(json["type"], "email_verified");
-        assert!(!json.to_string().contains('@'));
-    }
-}
+#[path = "account_tests.rs"]
+mod tests;

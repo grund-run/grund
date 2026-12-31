@@ -9,64 +9,7 @@ use chrono::{DateTime, Utc};
 use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
-/// What a row asks for. The strings match the table's CHECK.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    VerifyEmailMail,
-    PasswordResetMail,
-    SignupExistingMail,
-    PasswordResetRequested,
-    AccountConfirmed,
-    InvitationMail,
-    OwnershipChangedMail,
-    BillingOrganisation,
-    BillingMachineCount,
-    BillingMachineChange,
-}
-
-impl Kind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Kind::VerifyEmailMail => "mail.verify_email",
-            Kind::PasswordResetMail => "mail.password_reset",
-            Kind::SignupExistingMail => "mail.signup_existing",
-            Kind::PasswordResetRequested => "auth.password_reset_requested",
-            Kind::AccountConfirmed => "insights.account",
-            Kind::InvitationMail => "mail.invitation",
-            Kind::OwnershipChangedMail => "mail.ownership_changed",
-            Kind::BillingOrganisation => "billing.organisation",
-            Kind::BillingMachineCount => "billing.machine_count",
-            Kind::BillingMachineChange => "billing.machine_change",
-        }
-    }
-
-    pub fn is_billing(self) -> bool {
-        matches!(
-            self,
-            Kind::BillingOrganisation | Kind::BillingMachineCount | Kind::BillingMachineChange
-        )
-    }
-
-    pub fn parse(value: &str) -> Option<Self> {
-        if value == "account.confirmed" {
-            return Some(Kind::AccountConfirmed);
-        }
-        [
-            Kind::VerifyEmailMail,
-            Kind::PasswordResetMail,
-            Kind::SignupExistingMail,
-            Kind::PasswordResetRequested,
-            Kind::AccountConfirmed,
-            Kind::InvitationMail,
-            Kind::OwnershipChangedMail,
-            Kind::BillingOrganisation,
-            Kind::BillingMachineCount,
-            Kind::BillingMachineChange,
-        ]
-        .into_iter()
-        .find(|kind| kind.as_str() == value)
-    }
-}
+pub use crate::outbox_kind::Kind;
 
 /// Queues a row. A second row with the same id is ignored, so a retried cause
 /// never queues twice.

@@ -8,7 +8,7 @@
 //! a replay changes nothing.
 
 use grund_domain::{
-    account::{Account, AccountEvent},
+    account::Account,
     machine::{Machine, MachineEvent, Pool},
     organisation::{Organisation, OrganisationEvent},
 };
@@ -23,77 +23,7 @@ pub const MACHINE_SUBSCRIPTION: &str = "grund-machine-read-model-v1";
 pub const APP_SUBSCRIPTION: &str = "grund-app-read-model-v1";
 pub const VOLUME_SUBSCRIPTION: &str = "grund-volume-read-model-v1";
 
-/// Applies one account event at `version` to `grund_accounts`.
-pub async fn apply_account(
-    account_id: Uuid,
-    version: i64,
-    event: &AccountEvent,
-    connection: &mut PgConnection,
-) -> Result<(), sqlx::Error> {
-    match event {
-        AccountEvent::Registered {
-            username,
-            organisation_id,
-            registered_at,
-            ..
-        } => {
-            sqlx::query(
-                "INSERT INTO grund_accounts \
-                   (account_id, username, organisation_id, registered_at, stream_version) \
-                 VALUES ($1, $2, $3, $4, $5) \
-                 ON CONFLICT (account_id) DO UPDATE SET \
-                   username = EXCLUDED.username, organisation_id = EXCLUDED.organisation_id, \
-                   registered_at = EXCLUDED.registered_at, stream_version = EXCLUDED.stream_version \
-                 WHERE grund_accounts.stream_version < EXCLUDED.stream_version",
-            )
-            .bind(account_id)
-            .bind(username.as_str())
-            .bind(organisation_id)
-            .bind(registered_at)
-            .bind(version)
-            .execute(&mut *connection)
-            .await?;
-        }
-        AccountEvent::EmailVerified { verified_at, .. } => {
-            let changed = sqlx::query(
-                "UPDATE grund_accounts SET email_verified_at = $2, stream_version = $3 \
-                 WHERE account_id = $1 AND stream_version < $3",
-            )
-            .bind(account_id)
-            .bind(verified_at)
-            .bind(version)
-            .execute(&mut *connection)
-            .await?
-            .rows_affected();
-            if changed != 0 {
-                let invitations =
-                    crate::notifications::pending_for_account(&mut *connection, account_id).await?;
-                for invitation in invitations {
-                    crate::notifications::emit_invitation(
-                        connection,
-                        invitation.invitation_id,
-                        invitation.organisation_id,
-                        &invitation.slug,
-                    )
-                    .await?;
-                }
-            }
-        }
-        AccountEvent::Removed { .. } => {
-            crate::removed::apply_account(connection, account_id, version).await?;
-        }
-        AccountEvent::PasswordChanged { .. } | AccountEvent::IdentityLinked { .. } => {
-            sqlx::query(
-                "UPDATE grund_accounts SET stream_version = $2 WHERE account_id = $1 AND stream_version < $2",
-            )
-            .bind(account_id)
-            .bind(version)
-            .execute(&mut *connection)
-            .await?;
-        }
-    }
-    Ok(())
-}
+pub use crate::account_projection::apply_account;
 
 /// Applies one organisation event at `version` to `grund_organisations` and
 /// `grund_memberships`. Every event after `Created` first claims its version
@@ -600,7 +530,7 @@ impl TransactionalEventHandler for AccountProjection {
 
     async fn handle(
         &self,
-        event: HandledEvent<AccountEvent>,
+        event: HandledEvent<grund_domain::account::AccountEvent>,
         connection: &mut PgConnection,
     ) -> anyhow::Result<()> {
         let id = stream_uuid(event.stream_id(), grund_domain::account::ACCOUNT_CATEGORY)?;

@@ -109,17 +109,8 @@ impl OutboxDrain {
             outbox::delivered(&self.state.pool, row.outbox_id).await?;
             return Ok(());
         };
-        let mail = match kind {
-            Kind::PasswordResetRequested => return self.resolve_reset(row).await,
-            Kind::AccountConfirmed => return self.report(row).await,
-            Kind::BillingOrganisation => return self.bill(row).await,
-            Kind::BillingMachineCount => return self.bill(row).await,
-            Kind::BillingMachineChange => return self.bill(row).await,
-            Kind::VerifyEmailMail => Mail::VerifyEmail,
-            Kind::PasswordResetMail => Mail::PasswordReset,
-            Kind::SignupExistingMail => Mail::SignupExisting,
-            Kind::InvitationMail => Mail::Invitation,
-            Kind::OwnershipChangedMail => Mail::OwnershipChanged,
+        let Some(mail) = mail_of(kind) else {
+            return self.resolve(kind, row).await;
         };
         match self.mailer.send(mail, &row.recipient, &row.payload).await {
             Ok(()) => {
@@ -141,6 +132,17 @@ impl OutboxDrain {
             }
         }
         Ok(())
+    }
+
+    async fn resolve(&self, kind: Kind, row: Claimed) -> anyhow::Result<()> {
+        match kind {
+            Kind::PasswordResetRequested => self.resolve_reset(row).await,
+            Kind::SignupAccepted => {
+                crate::signup_approval::accepted::mail_link(&self.state, &row).await
+            }
+            Kind::AccountConfirmed => self.report(row).await,
+            _ => self.bill(row).await,
+        }
     }
 
     async fn report(&self, row: Claimed) -> anyhow::Result<()> {
@@ -200,9 +202,8 @@ impl OutboxDrain {
 
     async fn resolve_reset(&self, row: Claimed) -> anyhow::Result<()> {
         let mut tx = self.state.pool.begin().await?;
-        if let Some(account) =
-            accounts::login_record(&mut *tx, Lookup::Email(&row.recipient)).await?
-        {
+        let account = accounts::login_record(&mut *tx, Lookup::Email(&row.recipient)).await?;
+        if let Some(account) = account.filter(|account| !account.awaiting_approval) {
             let token = crypto::random_token();
             tokens::issue(
                 &mut tx,
@@ -231,6 +232,18 @@ impl OutboxDrain {
         tx.commit().await?;
         wake(&self.state).await;
         Ok(())
+    }
+}
+
+/// The mail a kind of row sends as it is, if it is mail.
+pub fn mail_of(kind: Kind) -> Option<Mail> {
+    match kind {
+        Kind::VerifyEmailMail => Some(Mail::VerifyEmail),
+        Kind::PasswordResetMail => Some(Mail::PasswordReset),
+        Kind::SignupExistingMail => Some(Mail::SignupExisting),
+        Kind::InvitationMail => Some(Mail::Invitation),
+        Kind::OwnershipChangedMail => Some(Mail::OwnershipChanged),
+        _ => None,
     }
 }
 

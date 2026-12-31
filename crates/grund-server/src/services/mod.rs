@@ -40,10 +40,13 @@ pub mod secret_kek;
 pub mod secret_native;
 pub mod secret_sources;
 pub mod sessions;
+pub mod signup;
+mod signup_create;
 pub mod stack_release;
 pub mod stacks;
 pub mod terminators;
 pub mod tokens;
+pub mod verification;
 pub mod volumes;
 
 pub use accounts::AccountsState;

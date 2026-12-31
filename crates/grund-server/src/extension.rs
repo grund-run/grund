@@ -121,6 +121,15 @@ pub trait Extension: Send + Sync + 'static {
     ) -> Pin<Box<dyn Future<Output = anyhow::Result<bool>> + Send + 'a>> {
         Box::pin(async { Ok(false) })
     }
+    /// Whether this extension invited the address, so a sign-up from it
+    /// does not wait for an admin under GRUND_SIGNUP_MODE=approval.
+    fn invited_to_sign_up<'a>(
+        &'a self,
+        _state: &'a State,
+        _email_normalized: &'a str,
+    ) -> Pin<Box<dyn Future<Output = anyhow::Result<bool>> + Send + 'a>> {
+        Box::pin(async { Ok(false) })
+    }
     /// The organisation allowed to operate extension-owned infrastructure.
     fn operator_organisation<'a>(
         &'a self,

@@ -70,8 +70,10 @@ impl Flagged {
 }
 
 /// Up to `limit` accounts, oldest first, still unconfirmed `ttl_hours` after
-/// they registered, with no linked identity, that may go. With `since`, only
-/// those registered at or after it.
+/// they registered (or, for an accepted sign-up request, after it was
+/// accepted), with no linked identity, that may go. A request still waiting
+/// is not one of them: it expires through [`crate::signup_requests`]. With
+/// `since`, only those registered at or after it.
 pub async fn unconfirmed(
     executor: impl PgExecutor<'_>,
     ttl_hours: u32,
@@ -81,7 +83,9 @@ pub async fn unconfirmed(
     let query = format!(
         "SELECT account_id, organisation_id, username FROM ({FLAGS} \
            WHERE a.email_verified_at IS NULL \
-             AND a.registered_at < clock_timestamp() - make_interval(hours => $1) \
+             AND (a.approval_requested_at IS NULL OR a.approved_at IS NOT NULL) \
+             AND COALESCE(a.approved_at, a.registered_at) \
+               < clock_timestamp() - make_interval(hours => $1) \
              AND ($3::timestamptz IS NULL OR a.registered_at >= $3) \
              AND NOT EXISTS (SELECT 1 FROM grund_identities i WHERE i.account_id = a.account_id) \
            ORDER BY a.registered_at, a.account_id) f \

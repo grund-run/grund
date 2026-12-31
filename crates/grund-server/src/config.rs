@@ -213,12 +213,8 @@ pub struct ServeConfig {
     #[arg(long, env = "GRUND_OPERATOR_ORGANISATION")]
     pub operator_organisation: Option<String>,
 
-    /// Whether sign-up without an invitation is open at all, in `multi`
-    /// mode. Off, only invitations create accounts. A `single` instance's
-    /// sign-up form is closed either way: its first account comes from
-    /// `grund setup-link`, and later ones from invitations.
-    #[arg(long, env = "GRUND_SIGNUP_ENABLED", default_value_t = true, action = clap::ArgAction::Set)]
-    pub signup_enabled: bool,
+    #[command(flatten)]
+    pub signup: crate::signup_approval::mode::SignupArgs,
 
     /// How many reverse proxies in front of grund append to X-Forwarded-For.
     /// 0 trusts no header and uses the connecting address. Set it to exactly
@@ -1372,6 +1368,7 @@ impl ServeConfig {
         );
         self.proxies.validate(self.trusted_proxy_hops)?;
         self.signup_guard.validate()?;
+        self.signup.validate()?;
         anyhow::ensure!(
             self.login_failures_per_account >= 3,
             "GRUND_LOGIN_FAILURES_PER_ACCOUNT must be at least 3, or a typo locks its owner out"
@@ -1774,7 +1771,10 @@ mod tests {
     fn defaults_with_a_database_and_a_key_are_a_valid_local_instance() {
         let config = parse(&[]).unwrap();
         assert_eq!(config.public_origin().serialized, "http://localhost:8080");
-        assert!(config.signup_enabled);
+        assert_eq!(
+            config.signup.mode(),
+            crate::signup_approval::mode::SignupMode::Open
+        );
         assert!(!config.social.social_login);
         assert!(
             !config.account_events.enabled(),

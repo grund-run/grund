@@ -9,6 +9,7 @@ use crate::{
         accounts::{AccountsState, FieldErrors, SignupForm, SignupOutcome},
         organisations::Home,
     },
+    signup_approval::mode::SignupMode,
     signup_guard::admission::{self, Refusal},
     state::State,
     web::{
@@ -23,7 +24,7 @@ pub async fn signup_form(AxumState(state): AxumState<State>, browser: Browser) -
     if browser.session.is_some() {
         return Ok(redirect("/"));
     }
-    if !state.config.signup_enabled {
+    if state.config.signup.mode() == SignupMode::Closed {
         return signup_closed(&state, &browser);
     }
     match crate::services::organisations::plan_home(&state).await? {

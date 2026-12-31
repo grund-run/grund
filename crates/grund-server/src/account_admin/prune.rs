@@ -80,8 +80,8 @@ pub async fn plan(
 
 fn describe(line: &Line) -> String {
     match &line.outcome {
-        Ok((_, Removal::Unconfirmed)) => format!("remove  {}  unconfirmed", line.username),
         Ok((_, Removal::Operator)) => format!("remove  {}  named", line.username),
+        Ok(_) => format!("remove  {}  unconfirmed", line.username),
         Err(why) => format!("keep    {}  {why}", line.username),
     }
 }

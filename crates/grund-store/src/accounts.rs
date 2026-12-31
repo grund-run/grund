@@ -21,13 +21,16 @@ pub struct LoginRecord {
     pub email_normalized: String,
     pub email_verified: bool,
     pub phc: Option<String>,
+    /// Waiting for an admin to accept its sign-up request.
+    pub awaiting_approval: bool,
 }
 
 macro_rules! login_select {
     ($where:literal) => {
         concat!(
             "SELECT a.account_id, a.username, e.email, e.email_normalized, \
-               a.email_verified_at IS NOT NULL AS email_verified, p.phc \
+               a.email_verified_at IS NOT NULL AS email_verified, p.phc, \
+               (a.approval_requested_at IS NOT NULL AND a.approved_at IS NULL) AS awaiting_approval \
              FROM grund_accounts a \
              JOIN grund_account_emails e ON e.account_id = a.account_id \
              LEFT JOIN grund_passwords p ON p.account_id = a.account_id ",

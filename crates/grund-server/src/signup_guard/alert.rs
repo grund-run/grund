@@ -23,7 +23,9 @@ pub async fn cap_reached(host: &impl Host, cap: &'static str, limit: u32) {
     }
 }
 
-async fn operator(host: &impl Host) -> anyhow::Result<Option<Uuid>> {
+/// The organisation whose members hear operator alerts: the extension's,
+/// else the reserved `admin` organisation.
+pub async fn operator(host: &impl Host) -> anyhow::Result<Option<Uuid>> {
     if let Some(organisation_id) = host.operator().await? {
         return Ok(Some(organisation_id));
     }

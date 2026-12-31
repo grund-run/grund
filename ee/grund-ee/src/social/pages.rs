@@ -16,9 +16,11 @@ use axum::Extension;
 use grund_server::{
     license::Feature,
     services::{entitlements::EntitlementsState, sessions::SessionsState},
+    signup_approval::gate,
     state::State,
     web::{
         browser::{Browser, CookieJar, cookie},
+        login::awaiting_approval,
         pages::{PageError, forged, message, redirect, render_typed},
     },
 };
@@ -162,6 +164,9 @@ pub async fn callback(
 }
 
 async fn signed_in(state: &State, browser: &Browser, account_id: uuid::Uuid) -> PageResult {
+    if gate::is_waiting(state, account_id).await? {
+        return awaiting_approval(state, browser);
+    }
     let (token, _) = state
         .sessions()
         .start(

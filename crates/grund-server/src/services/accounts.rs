@@ -2,8 +2,6 @@
 //! decision that could reveal whether an account exists costs the same
 //! either way, or is made later by the outbox drain, off the request path.
 
-use std::time::Duration;
-
 use chrono::Utc;
 use grund_config::names::{self, EmailAddress, Username};
 use grund_domain::account::{AccountCommand, PasswordChangeReason, RegistrationMethod};
@@ -24,14 +22,14 @@ use crate::{
         organisations::{self, Home, OrganisationsState},
         outbox::wake,
         passwords::{Passwords, PasswordsState},
+        verification,
     },
     setup_link,
     signup_guard::admission,
     state::State,
 };
 
-/// How long an email-verification link is valid.
-pub const VERIFY_LINK_TTL: Duration = Duration::from_secs(24 * 3600);
+pub use crate::services::verification::VERIFY_LINK_TTL;
 
 /// Who is asking, for limits, logs and event metadata.
 #[derive(Debug, Clone)]
@@ -121,6 +119,9 @@ pub enum LoginOutcome {
     /// The password was right but the address is not confirmed; a new link
     /// was sent (if the mail limit allows).
     Unverified,
+    /// The password was right but no admin has accepted the sign-up yet.
+    /// Nothing was sent.
+    AwaitingApproval,
     RateLimited,
 }
 
@@ -143,98 +144,12 @@ pub enum ResetOutcome {
 /// Account flows.
 #[derive(Clone)]
 pub struct Accounts {
-    state: State,
-    passwords: Passwords,
-    limits: Limits,
+    pub(super) state: State,
+    pub(super) passwords: Passwords,
+    pub(super) limits: Limits,
 }
 
 impl Accounts {
-    fn link(&self, path_and_query: &str) -> String {
-        format!(
-            "{}{path_and_query}",
-            self.state.config.public_origin().serialized
-        )
-    }
-
-    /// Creates an account, its home organisation and a verification link.
-    /// In `multi` mode the operator first claims `admin` using a setup link,
-    /// then ordinary sign-up creates personal organisations. In `single` mode
-    /// later accounts join only through invitations.
-    pub async fn sign_up(
-        &self,
-        form: SignupForm,
-        meta: &RequestMeta,
-    ) -> anyhow::Result<SignupOutcome> {
-        if !self.state.config.signup_enabled {
-            return Ok(SignupOutcome::Closed);
-        }
-        let home = organisations::plan_home(&self.state).await?;
-        match home {
-            Home::Closed => return Ok(SignupOutcome::Closed),
-            Home::Unclaimed => return Ok(SignupOutcome::NoOwner),
-            Home::Personal(_) | Home::NewInstance(_) => {}
-        }
-        if !self.limits.admit_mail_address(&meta.address).await? {
-            return Ok(SignupOutcome::RateLimited);
-        }
-        let mut errors = FieldErrors::default();
-        let username = Username::parse(&form.username)
-            .map_err(|e| errors.username = Some(sentence(e)))
-            .ok();
-        let email = EmailAddress::parse(&form.email)
-            .map_err(|e| errors.email = Some(sentence(e)))
-            .ok();
-        if let Err(error) =
-            names::check_new_password(&form.password, username.as_ref(), email.as_ref())
-        {
-            errors.password = Some(sentence(error));
-        }
-        if let Some(name) = &username
-            && grund_store::organisations::slug_taken(&self.state.pool, name.as_str()).await?
-        {
-            errors.username = Some(TAKEN.into());
-        }
-        let (Some(username), Some(email)) = (username, email) else {
-            return Ok(SignupOutcome::Invalid(errors));
-        };
-        if !errors.is_empty() {
-            return Ok(SignupOutcome::Invalid(errors));
-        }
-        if let Some(refusal) = admission::screen(&self.state, &email).await? {
-            return Ok(SignupOutcome::Refused(refusal));
-        }
-
-        let phc = self.passwords.hash(&form.password).await?;
-        let sent = SignupOutcome::Sent {
-            email: email.as_str().to_string(),
-        };
-
-        if accounts::login_record(&self.state.pool, Lookup::Email(email.normalized()))
-            .await?
-            .is_some()
-        {
-            self.note_existing(&email).await?;
-            return Ok(sent);
-        }
-
-        match self.create(&username, &email, &phc, home, meta).await {
-            Ok(()) => Ok(sent),
-            Err(error) => match error.unique_violation().as_deref() {
-                Some("grund_accounts_username_idx" | "grund_organisations_slug_idx") => {
-                    Ok(SignupOutcome::Invalid(FieldErrors {
-                        username: Some(TAKEN.into()),
-                        ..Default::default()
-                    }))
-                }
-                Some("grund_account_emails_normalized_idx") => {
-                    self.note_existing(&email).await?;
-                    Ok(sent)
-                }
-                _ => Err(error.into()),
-            },
-        }
-    }
-
     /// Whether a setup link is still good (for the page it opens).
     pub async fn setup_link_is_live(&self, token: &str) -> anyhow::Result<bool> {
         if !setup_link::well_formed(token) {
@@ -486,99 +401,6 @@ impl Accounts {
         })
     }
 
-    async fn create(
-        &self,
-        username: &Username,
-        email: &EmailAddress,
-        phc: &str,
-        home: Home,
-        meta: &RequestMeta,
-    ) -> Result<(), WorkError> {
-        let account_id = Uuid::now_v7();
-        let organisation_id = home.organisation_id().unwrap_or_else(Uuid::now_v7);
-        let now = Utc::now();
-        let mail_allowed = self.limits.admit_mail_to(email.normalized()).await?
-            && admission::admit_signup_mail(&self.state, email.normalized()).await?;
-        let mut work = Work::begin(&self.state.events, meta.request_id, "signup").await?;
-        work.account(
-            account_id,
-            AccountCommand::Register {
-                username: username.clone(),
-                organisation_id,
-                method: RegistrationMethod::Password,
-                at: now,
-            },
-        )
-        .await?;
-        organisations::create_home(&self.state, &mut work, home, account_id, username, now).await?;
-        accounts::insert_email(work.sql(), account_id, email.as_str(), email.normalized()).await?;
-        accounts::set_password(work.sql(), account_id, phc).await?;
-        if mail_allowed {
-            self.queue_verification(
-                work.sql(),
-                account_id,
-                username.as_str(),
-                email.as_str(),
-                email.normalized(),
-            )
-            .await?;
-        }
-        work.commit().await?;
-        tracing::info!(%account_id, "account created");
-        wake(&self.state).await;
-        Ok(())
-    }
-
-    async fn queue_verification(
-        &self,
-        connection: &mut sqlx::PgConnection,
-        account_id: Uuid,
-        username: &str,
-        email: &str,
-        normalized: &str,
-    ) -> Result<(), sqlx::Error> {
-        let token = crypto::random_token();
-        tokens::issue(
-            connection,
-            &crypto::digest(&token),
-            Purpose::VerifyEmail,
-            account_id,
-            normalized,
-            VERIFY_LINK_TTL,
-        )
-        .await?;
-        let payload = serde_json::json!({ "username": username, "link": self.link(&format!("/verify?token={token}")) });
-        outbox::enqueue(
-            connection,
-            Uuid::now_v7(),
-            Kind::VerifyEmailMail,
-            email,
-            &payload,
-        )
-        .await
-    }
-
-    async fn note_existing(&self, email: &EmailAddress) -> anyhow::Result<()> {
-        if !self.limits.admit_mail_to(email.normalized()).await?
-            || !admission::admit_signup_mail(&self.state, email.normalized()).await?
-        {
-            return Ok(());
-        }
-        let payload = serde_json::json!({ "login_link": self.link("/login"), "reset_link": self.link("/reset") });
-        let mut tx = self.state.pool.begin().await?;
-        outbox::enqueue(
-            &mut tx,
-            Uuid::now_v7(),
-            Kind::SignupExistingMail,
-            email.as_str(),
-            &payload,
-        )
-        .await?;
-        tx.commit().await?;
-        wake(&self.state).await;
-        Ok(())
-    }
-
     /// Whether a verification link is still good (for the page it opens).
     pub async fn verification_is_valid(&self, token: &str) -> anyhow::Result<bool> {
         Ok(tokens::peek(
@@ -665,6 +487,10 @@ impl Accounts {
             let new = self.passwords.hash(password).await?;
             accounts::upgrade_password(&self.state.pool, record.account_id, old, &new).await?;
         }
+        if record.awaiting_approval {
+            tracing::info!(account_id = %record.account_id, "sign-in while the sign-up request waits");
+            return Ok(LoginOutcome::AwaitingApproval);
+        }
         if !record.email_verified {
             tracing::info!(account_id = %record.account_id, "sign-in before confirming; mailing a new link");
             self.resend_verification(&record).await?;
@@ -682,14 +508,13 @@ impl Accounts {
             return Ok(());
         }
         let mut tx = self.state.pool.begin().await?;
-        self.queue_verification(
-            &mut tx,
-            record.account_id,
-            &record.username,
-            &record.email,
-            &record.email_normalized,
-        )
-        .await?;
+        let recipient = verification::Recipient {
+            account_id: record.account_id,
+            username: &record.username,
+            email: &record.email,
+            normalized: &record.email_normalized,
+        };
+        self.queue_verification(&mut tx, &recipient).await?;
         tx.commit().await?;
         wake(&self.state).await;
         Ok(())
@@ -799,7 +624,7 @@ impl Accounts {
     }
 }
 
-const TAKEN: &str = "That username is taken.";
+pub(super) const TAKEN: &str = "That username is taken.";
 
 /// An error's text as a sentence for a form: capitalised, with a full stop.
 pub fn sentence(error: impl std::fmt::Display) -> String {
