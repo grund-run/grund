@@ -7,7 +7,9 @@ use grund_domain::{
 };
 use std::collections::BTreeMap;
 
-async fn fixture(pool: &sqlx::PgPool) -> anyhow::Result<(Log, Uuid, Uuid, Revision, Operation)> {
+pub(crate) async fn fixture(
+    pool: &sqlx::PgPool,
+) -> anyhow::Result<(Log, Uuid, Uuid, Revision, Operation)> {
     crate::migrate(pool).await?;
     let (org, id, app) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     let at = DateTime::from_timestamp(1_800_000_000, 0).unwrap();

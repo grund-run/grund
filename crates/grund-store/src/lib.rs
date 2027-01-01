@@ -48,6 +48,7 @@ pub mod signup_requests;
 pub mod social;
 pub mod stack_inventory;
 pub mod stack_owners;
+pub mod stack_revisions;
 pub mod stacks;
 pub mod throttle;
 pub mod tokens;

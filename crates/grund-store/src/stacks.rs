@@ -1,7 +1,7 @@
 //! Version-guarded stack projections and tenant-scoped reconciliation evidence.
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use grund_domain::stack::{Event, Stack};
 use mire::Aggregate;

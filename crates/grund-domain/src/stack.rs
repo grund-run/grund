@@ -9,6 +9,8 @@ use uuid::Uuid;
 
 use crate::app::Release;
 
+pub mod retention;
+
 /// One stable service identity and the exact app release selected by a bundle.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Service {
@@ -162,10 +164,13 @@ impl Status {
 
 /// One aggregate owns every service's app identity throughout recovery retention.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "retention::Stored")]
 pub struct Stack {
     pub exists: bool,
     pub organisation_id: Uuid,
     pub name: String,
+    /// Only the revisions decisions read (see `retention`); every revision
+    /// stays in the stream's `RevisionRequested` events.
     pub revisions: BTreeMap<u32, Revision>,
     pub desired_revision: u32,
     pub applied_revision: u32,
@@ -287,6 +292,7 @@ impl mire::Aggregate for Stack {
             }
             Event::HealthChanged { status } => self.status = *status,
         }
+        retention::retain(self);
     }
 }
 

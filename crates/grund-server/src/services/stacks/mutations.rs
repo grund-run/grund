@@ -987,11 +987,13 @@ impl Stacks {
         {
             return Err(Error::NotFound);
         }
-        let mut revision = state
-            .revisions
-            .get(&target.unwrap_or(state.desired_revision))
-            .cloned()
-            .ok_or(Error::NotFound)?;
+        let number = target.unwrap_or(state.desired_revision);
+        let mut revision = match state.revisions.get(&number) {
+            Some(revision) => revision.clone(),
+            None => grund_store::stack_revisions::recorded(&mut **work.sql(), row.stack_id, number)
+                .await?
+                .ok_or(Error::NotFound)?,
+        };
         let mut ordered = order(&revision)?;
         if let Some(name) = selected {
             if !revision.services.contains_key(name) {
