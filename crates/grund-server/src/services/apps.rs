@@ -1121,7 +1121,7 @@ impl Apps {
         }
         self.state
             .volumes()
-            .resolve_release_in(&mut work, organisation_id, app_id, &spec.volumes)
+            .resolve_release_in(&mut work, (organisation_id, app_id), None, &spec.volumes)
             .await?;
         work.app(
             app_id,
@@ -1492,7 +1492,7 @@ impl Apps {
         }
         self.state
             .volumes()
-            .resolve_release_in(&mut work, org, app_id, specs)
+            .resolve_release_in(&mut work, (org, app_id), None, specs)
             .await?;
         let events = work.app(app_id, release).await?;
         work.commit().await?;
@@ -1561,7 +1561,7 @@ impl Apps {
         }
         self.state
             .volumes()
-            .resolve_release_in(&mut work, app.organisation_id, app_id, specs)
+            .resolve_release_in(&mut work, (app.organisation_id, app_id), None, specs)
             .await?;
         let events = work.app(app_id, release).await?;
         drop(work);
@@ -2285,7 +2285,16 @@ impl Apps {
         let volume_machines = self
             .state
             .volumes()
-            .delete_app_in(&mut work, organisation_id, row.app_id, purge_after)
+            .end_claims_in(
+                &mut work,
+                organisation_id,
+                row.app_id,
+                crate::services::volumes::Ending {
+                    reason: grund_domain::volume::Unclaim::AppDeleted,
+                    purge_after,
+                    delete_all: true,
+                },
+            )
             .await?;
         sqlx::query("DELETE FROM grund_volume_backup_attempts WHERE organisation_id = $1 AND app_id = $2 AND status IN ('pending','leased')")
             .bind(organisation_id).bind(row.app_id).execute(&mut **work.sql()).await?;

@@ -13,7 +13,12 @@ use grund_store::{
 use std::{future::Future, pin::Pin};
 use uuid::Uuid;
 
+mod claims;
 mod names;
+mod reclaim;
+
+pub use claims::Member;
+pub use reclaim::Ending;
 
 #[derive(Debug, thiserror::Error)]
 pub enum VolumesError {
@@ -262,74 +267,6 @@ impl Volumes {
             .await
             .map_err(anyhow::Error::from)?
             .ok_or(VolumesError::NotFound)
-    }
-    /// Resolve a release's names in the app scope; absent names remain owned
-    /// and untouched. The caller co-commits these events with ReleaseCreated.
-    pub async fn resolve_release_in(
-        &self,
-        work: &mut Work<'_>,
-        org: Uuid,
-        app: Uuid,
-        specs: &[VolumeSpec],
-    ) -> Result<(), VolumesError> {
-        if specs.iter().any(|spec| spec.size_gib.is_some()) && self.state.volume_backend().is_none()
-        {
-            return Err(VolumesError::Invalid(
-                "hosted block volumes require an installed storage backend".into(),
-            ));
-        }
-        for spec in specs {
-            let existing = volumes::by_name(&mut **work.sql(), org, app, &spec.name)
-                .await
-                .map_err(anyhow::Error::from)?;
-            let id = existing.as_ref().map_or_else(
-                || Uuid::new_v5(&app, spec.name.as_bytes()),
-                |row| row.volume_id,
-            );
-            if existing
-                .as_ref()
-                .is_some_and(|row| row.source != spec.source)
-            {
-                return Err(VolumesError::SourceChanged(spec.name.clone()));
-            }
-            if existing
-                .as_ref()
-                .is_some_and(|row| row.size_gib != spec.size_gib.map(|size| size as i64))
-            {
-                return Err(VolumesError::Invalid(
-                    "an app-owned volume cannot change its block capacity".into(),
-                ));
-            }
-            if existing.as_ref().is_some_and(|row| {
-                matches!(
-                    row.status.as_str(),
-                    "pending_deletion" | "deleting" | "deleted"
-                )
-            }) {
-                return Err(VolumesError::Invalid(
-                    "a deleted volume name cannot be reused in this app".into(),
-                ));
-            }
-            if let Some(row) = &existing {
-                self.restore_ready(work.sql(), org, app, row).await?;
-            }
-            work.volume(
-                id,
-                VolumeCommand::Request {
-                    organisation_id: org,
-                    app_id: app,
-                    name: spec.name.clone(),
-                    path: spec.path.clone(),
-                    source: spec.source.clone(),
-                    backup: spec.backup,
-                    size_gib: spec.size_gib,
-                    at: Utc::now(),
-                },
-            )
-            .await
-            .map_err(volume_work)?;
-        }
-        Ok(())
     }
     /// Request a fresh, empty volume under a new identity for each declared
     /// name whose latest volume has been purged, exactly as a first release
@@ -769,7 +706,7 @@ impl Volumes {
         work.commit().await.map_err(volume_work)?;
         self.get(org, app, volume_id).await
     }
-    async fn restore_ready(
+    pub(super) async fn restore_ready(
         &self,
         conn: &mut sqlx::PgConnection,
         org: Uuid,
@@ -800,34 +737,6 @@ impl Volumes {
         Ok(())
     }
 
-    /// App deletion and ALL owned volume delete requests share a transaction.
-    pub async fn delete_app_in(
-        &self,
-        work: &mut Work<'_>,
-        org: Uuid,
-        app: Uuid,
-        purge_after: chrono::DateTime<Utc>,
-    ) -> Result<Vec<Uuid>, VolumesError> {
-        let rows = volumes::app_volumes(&mut **work.sql(), org, app)
-            .await
-            .map_err(anyhow::Error::from)?;
-        let mut machines = Vec::new();
-        for row in rows {
-            work.volume(
-                row.volume_id,
-                VolumeCommand::Delete {
-                    at: Utc::now(),
-                    purge_after,
-                },
-            )
-            .await
-            .map_err(volume_work)?;
-            if let Some(machine) = row.machine_id {
-                machines.push(machine);
-            }
-        }
-        Ok(machines)
-    }
     pub async fn create(
         &self,
         actor: Uuid,
@@ -867,7 +776,7 @@ impl Volumes {
                 "an app with volumes has exactly one copy".into(),
             ));
         }
-        self.resolve_release_in(&mut work, org, app, std::slice::from_ref(&spec))
+        self.resolve_release_in(&mut work, (org, app), None, std::slice::from_ref(&spec))
             .await?;
         work.commit().await.map_err(volume_work)?;
         self.get(org, app, id).await
@@ -1212,7 +1121,7 @@ pub enum Operation {
     Delete,
 }
 
-fn volume_work(error: grund_store::work::WorkError) -> VolumesError {
+pub(super) fn volume_work(error: grund_store::work::WorkError) -> VolumesError {
     match error {
         grund_store::work::WorkError::App(grund_domain::app::AppError::StackOwned { stack_id }) => {
             VolumesError::StackOwned { stack_id }

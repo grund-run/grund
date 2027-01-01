@@ -55,7 +55,7 @@ pub async fn app_volumes(
     app_id: Uuid,
 ) -> Result<Vec<VolumeRow>, sqlx::Error> {
     sqlx::query_as(select_volumes!(
-        "WHERE organisation_id = $1 AND app_id = $2 AND status <> 'deleted' ORDER BY name"
+        "WHERE organisation_id = $1 AND app_id = $2 AND status <> 'deleted' AND claim_state = 'claimed' ORDER BY name"
     ))
     .bind(organisation_id)
     .bind(app_id)
@@ -85,7 +85,7 @@ pub async fn by_name(
 ) -> Result<Option<VolumeRow>, sqlx::Error> {
     sqlx::query_as(select_volumes!(
         "WHERE organisation_id = $1 AND app_id = $2 AND name = $3 \
-         ORDER BY status = 'deleted', created_at DESC LIMIT 1"
+         ORDER BY status = 'deleted', claim_state <> 'claimed', created_at DESC LIMIT 1"
     ))
     .bind(organisation_id)
     .bind(app_id)
@@ -133,7 +133,7 @@ pub async fn machine_mounts(
     organisation_id: Uuid,
     machine_id: Uuid,
 ) -> Result<Vec<VolumeRow>, sqlx::Error> {
-    sqlx::query_as(select_volumes!("WHERE organisation_id = $1 AND machine_id = $2 AND status IN ('attached','awaiting_backend','detaching_backend') ORDER BY app_id, name"))
+    sqlx::query_as(select_volumes!("WHERE organisation_id = $1 AND machine_id = $2 AND status IN ('attached','awaiting_backend','detaching_backend') AND claim_state = 'claimed' ORDER BY app_id, name"))
         .bind(organisation_id).bind(machine_id).fetch_all(executor).await
 }
 

@@ -36,26 +36,6 @@ pub async fn held(
     .await
 }
 
-/// Whether `stack_id` keeps a removed service's volumes until an owner
-/// purges them: it is declaratively managed and `app_id` still has data.
-pub async fn keeps_orphan(
-    executor: impl PgExecutor<'_>,
-    org: Uuid,
-    stack_id: Uuid,
-    app_id: Uuid,
-) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM grund_stack_owners WHERE organisation_id=$1 AND stack_id=$2) \
-         AND EXISTS(SELECT 1 FROM grund_volumes WHERE organisation_id=$1 AND app_id=$3 \
-         AND status NOT IN ('pending_deletion','deleting','deleted'))",
-    )
-    .bind(org)
-    .bind(stack_id)
-    .bind(app_id)
-    .fetch_one(executor)
-    .await
-}
-
 /// Marks that a prune is deleting `stack_id`, before its operation exists.
 pub async fn mark_pruning(
     executor: impl PgExecutor<'_>,
@@ -106,14 +86,17 @@ pub async fn pruned_by(
     .await
 }
 
-/// Whether `app_id` still has a volume that is not being deleted.
-pub async fn holds_data(
+/// Whether `app_id` claims a retained hosted block: until the hosted
+/// backend keys on a volume's custody app, such a member keeps its stopped
+/// app, so a re-added service claims the block with the same app.
+pub async fn holds_hosted_block(
     executor: impl PgExecutor<'_>,
     org: Uuid,
     app_id: Uuid,
 ) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM grund_volumes WHERE organisation_id=$1 AND app_id=$2 \
+         AND claim_state='claimed' AND size_gib IS NOT NULL AND reclaim='retain' \
          AND status NOT IN ('pending_deletion','deleting','deleted'))",
     )
     .bind(org)

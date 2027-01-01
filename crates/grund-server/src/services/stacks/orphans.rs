@@ -1,10 +1,13 @@
-//! Services removed from a declaratively managed stack (grund-docs
-//! design/declarative-stacks.md §5, as StatefulSet volumes are retained): a
-//! stateful one stops and keeps its app and volumes, orphaned, until an owner
-//! purges it or a release adds it back, which reattaches the volumes. Others
-//! are deleted, recoverable for the volume delete window.
+//! Services a stack no longer runs (grund-docs design/volumes.md §3): the
+//! member app is deleted, recoverable for the volume delete window, and its
+//! volumes follow their reclaim policy: `retain` ones are released until a
+//! release claims them again or an owner deletes them. Until the hosted
+//! backend keys on custody, a member claiming a retained hosted block keeps
+//! its stopped app instead.
 
 use super::*;
+use crate::services::volumes::Ending;
+use grund_domain::volume::Unclaim;
 
 /// Whether a stack volume is an orphan: retained from a removed service and
 /// kept until an owner purges it, with no purge scheduled.
@@ -27,14 +30,38 @@ impl Stacks {
         app_id: Uuid,
         now: DateTime<Utc>,
     ) -> Result<(), Error> {
-        if grund_store::stack_inventory::keeps_orphan(&mut **work.sql(), org, id, app_id).await? {
-            store::gate(work.sql(), org, id, service, false, false, None).await?;
-            return Ok(());
-        }
         let window = Duration::from_std(self.state.config.volume_delete_window)
             .map_err(anyhow::Error::from)?;
-        self.delete_child(work, org, app_id, now, now + window)
+        let ending = Ending {
+            reason: Unclaim::ServiceRemoved,
+            purge_after: now + window,
+            delete_all: false,
+        };
+        self.end_member(work, (org, id), (service, app_id), now, ending)
             .await
+    }
+
+    pub(super) async fn end_member(
+        &self,
+        work: &mut Work<'_>,
+        (org, id): (Uuid, Uuid),
+        (service, app_id): (&str, Uuid),
+        now: DateTime<Utc>,
+        ending: Ending,
+    ) -> Result<(), Error> {
+        let keep = !ending.delete_all
+            && grund_store::stack_inventory::holds_hosted_block(&mut **work.sql(), org, app_id)
+                .await?;
+        if !keep {
+            return self.delete_child(work, org, app_id, now, ending).await;
+        }
+        store::gate(work.sql(), org, id, service, false, false, None).await?;
+        self.state
+            .volumes()
+            .end_claims_in(work, org, app_id, ending)
+            .await
+            .map_err(anyhow::Error::from)?;
+        Ok(())
     }
 
     /// An owner's purge of the orphans of stack `name`: `service`'s, or
@@ -61,13 +88,23 @@ impl Stacks {
         work.allow_stack(row.stack_id);
         for member in orphans {
             let app = work.load_app(member.app_id).await?;
+            self.state
+                .volumes()
+                .delete_released_in(&mut work, org, member.app_id, now)
+                .await
+                .map_err(anyhow::Error::from)?;
             if app.deleted {
                 continue;
             }
             if !app.replicas.is_empty() {
                 return Err(Error::Busy);
             }
-            self.delete_child(&mut work, org, member.app_id, now, now)
+            let ending = Ending {
+                reason: Unclaim::ServiceRemoved,
+                purge_after: now,
+                delete_all: true,
+            };
+            self.delete_child(&mut work, org, member.app_id, now, ending)
                 .await?;
         }
         work.commit().await?;

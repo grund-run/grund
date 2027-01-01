@@ -104,6 +104,7 @@ struct OwnedVolume {
     backup: bool,
     status: String,
     purge_after: Option<DateTime<Utc>>,
+    claim_state: String,
 }
 
 /// The actual stack operation and service states, not a predicted success.
@@ -1350,7 +1351,7 @@ async fn volume_views(
 ) -> Result<Vec<VolumeView>, Error> {
     let owned: Vec<OwnedVolume> = sqlx::query_as(
         "SELECT sm.service,v.app_id,sm.app_name,v.volume_id,v.name,v.path, \
-                v.size_gib,v.backup,v.status,v.purge_after \
+                v.size_gib,v.backup,v.status,v.purge_after,v.claim_state \
          FROM grund_volumes v JOIN grund_stack_members sm \
            ON sm.organisation_id=v.organisation_id AND sm.app_id=v.app_id \
          WHERE v.organisation_id=$1 AND sm.stack_id=$2 AND v.status<>'deleted' \
@@ -1364,6 +1365,7 @@ async fn volume_views(
         .into_iter()
         .map(|volume| {
             let retained = state.status == Status::Deleted
+                || volume.claim_state != "claimed"
                 || !revision
                     .services
                     .get(&volume.service)

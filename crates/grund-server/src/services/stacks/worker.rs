@@ -386,12 +386,17 @@ impl Stacks {
                 )
                 .await
                 .map_err(anyhow::Error::from)?;
+            let member = crate::services::volumes::Member {
+                stack_id: id,
+                stack: &stack.name,
+                service: &name,
+            };
             self.state
                 .volumes()
                 .resolve_release_in(
                     &mut work,
-                    org,
-                    service.app_id,
+                    (org, service.app_id),
+                    Some(member),
                     &service.release.spec.volumes,
                 )
                 .await
@@ -549,8 +554,9 @@ impl Stacks {
         org: Uuid,
         app_id: Uuid,
         now: DateTime<Utc>,
-        deadline: DateTime<Utc>,
+        ending: crate::services::volumes::Ending,
     ) -> Result<(), Error> {
+        let deadline = ending.purge_after;
         let app = work.load_app(app_id).await?;
         if !app.replicas.is_empty() {
             return Err(Error::Conflict);
@@ -587,7 +593,7 @@ impl Stacks {
         }
         self.state
             .volumes()
-            .delete_app_in(work, org, app_id, deadline)
+            .end_claims_in(work, org, app_id, ending)
             .await
             .map_err(anyhow::Error::from)?;
         sqlx::query("DELETE FROM grund_volume_backup_attempts WHERE organisation_id=$1 AND app_id=$2 AND status IN ('pending','leased')")

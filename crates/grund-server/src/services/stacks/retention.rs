@@ -1,4 +1,6 @@
 use super::*;
+use crate::services::volumes::Ending;
+use grund_domain::volume::Unclaim;
 
 impl Stacks {
     pub(super) async fn finish_delete(
@@ -25,30 +27,18 @@ impl Stacks {
         .await?;
         let pruned =
             grund_store::stack_inventory::pruned_by(&mut **work.sql(), org, id, operation).await?;
+        let delete_all = stack.operation.as_ref().is_some_and(|op| op.delete_volumes);
+        let ending = Ending {
+            reason: Unclaim::StackDeleted,
+            purge_after: deadline,
+            delete_all,
+        };
         for member in store::members(&mut **work.sql(), org, id).await? {
-            self.delete_member(work, (org, id), &member, pruned, (now, deadline))
+            let service = (member.service.as_str(), member.app_id);
+            self.end_member(work, (org, id), service, now, ending)
                 .await?;
         }
         Ok((!pruned).then_some(deadline))
-    }
-
-    async fn delete_member(
-        &self,
-        work: &mut Work<'_>,
-        (org, id): (Uuid, Uuid),
-        member: &store::Member,
-        pruned: bool,
-        (now, deadline): (DateTime<Utc>, DateTime<Utc>),
-    ) -> Result<(), Error> {
-        if pruned
-            && grund_store::stack_inventory::holds_data(&mut **work.sql(), org, member.app_id)
-                .await?
-        {
-            store::gate(work.sql(), org, id, &member.service, false, false, None).await?;
-            return Ok(());
-        }
-        self.delete_child(work, org, member.app_id, now, deadline)
-            .await
     }
 }
 

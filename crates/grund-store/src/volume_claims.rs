@@ -106,3 +106,31 @@ pub async fn unnamed(
     .fetch_all(executor)
     .await
 }
+
+/// What a claiming app's default volume names are built from.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Consumer {
+    pub app_name: String,
+    pub stack_id: Option<Uuid>,
+    pub stack_name: Option<String>,
+    pub service: Option<String>,
+}
+
+/// The app, and its stack and service when it is a stack member.
+pub async fn consumer(
+    executor: impl PgExecutor<'_>,
+    organisation_id: Uuid,
+    app_id: Uuid,
+) -> Result<Option<Consumer>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT a.name AS app_name, m.stack_id, s.name AS stack_name, m.service \
+         FROM grund_apps a \
+         LEFT JOIN grund_stack_members m ON m.organisation_id = a.organisation_id AND m.app_id = a.app_id \
+         LEFT JOIN grund_stacks s ON s.organisation_id = m.organisation_id AND s.stack_id = m.stack_id \
+         WHERE a.organisation_id = $1 AND a.app_id = $2",
+    )
+    .bind(organisation_id)
+    .bind(app_id)
+    .fetch_optional(executor)
+    .await
+}

@@ -518,12 +518,17 @@ impl Stacks {
                     version: version as u32,
                 });
             }
+            let member = crate::services::volumes::Member {
+                stack_id: id,
+                stack: &definition.name,
+                service: name,
+            };
             self.state
                 .volumes()
                 .resolve_release_in(
                     &mut work,
-                    org,
-                    service.app_id,
+                    (org, service.app_id),
+                    Some(member),
                     &service.release.spec.volumes,
                 )
                 .await
@@ -4933,7 +4938,7 @@ mod tests {
         .await?;
         state
             .volumes()
-            .resolve_release_in(&mut work, org, app_id, &spec.volumes)
+            .resolve_release_in(&mut work, (org, app_id), None, &spec.volumes)
             .await?;
         state
             .volumes()
