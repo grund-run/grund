@@ -13,6 +13,7 @@ pub mod apps;
 pub mod backups;
 pub mod billing;
 pub mod capacity;
+pub mod deletion;
 pub mod device_logins;
 pub mod domain_status;
 pub mod domains;
