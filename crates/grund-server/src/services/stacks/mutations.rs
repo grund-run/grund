@@ -518,7 +518,7 @@ impl Stacks {
                     version: version as u32,
                 });
             }
-            let member = crate::services::volumes::Member {
+            let member = crate::services::volumes::claims::Member {
                 stack_id: id,
                 stack: &definition.name,
                 service: name,

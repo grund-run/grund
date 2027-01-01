@@ -2290,7 +2290,7 @@ impl Apps {
                 &mut work,
                 organisation_id,
                 row.app_id,
-                crate::services::volumes::Ending {
+                crate::services::volumes::reclaim::Ending {
                     reason: grund_domain::volume::Unclaim::AppDeleted,
                     purge_after,
                     delete_all: delete_volumes,

@@ -386,7 +386,7 @@ impl Stacks {
                 )
                 .await
                 .map_err(anyhow::Error::from)?;
-            let member = crate::services::volumes::Member {
+            let member = crate::services::volumes::claims::Member {
                 stack_id: id,
                 stack: &stack.name,
                 service: &name,
@@ -554,7 +554,7 @@ impl Stacks {
         org: Uuid,
         app_id: Uuid,
         now: DateTime<Utc>,
-        ending: crate::services::volumes::Ending,
+        ending: crate::services::volumes::reclaim::Ending,
     ) -> Result<(), Error> {
         let deadline = ending.purge_after;
         let app = work.load_app(app_id).await?;

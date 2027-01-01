@@ -6,7 +6,7 @@
 //! its stopped app instead.
 
 use super::*;
-use crate::services::volumes::Ending;
+use crate::services::volumes::reclaim::Ending;
 use grund_domain::volume::Unclaim;
 
 /// Whether a stack volume is an orphan: retained from a removed service and

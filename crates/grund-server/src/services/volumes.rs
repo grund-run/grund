@@ -13,12 +13,9 @@ use grund_store::{
 use std::{future::Future, pin::Pin};
 use uuid::Uuid;
 
-mod claims;
+pub mod claims;
 mod names;
-mod reclaim;
-
-pub use claims::Member;
-pub use reclaim::Ending;
+pub mod reclaim;
 
 #[derive(Debug, thiserror::Error)]
 pub enum VolumesError {

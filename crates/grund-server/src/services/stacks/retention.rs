@@ -1,5 +1,5 @@
 use super::*;
-use crate::services::volumes::Ending;
+use crate::services::volumes::reclaim::Ending;
 use grund_domain::volume::Unclaim;
 
 impl Stacks {
