@@ -50,9 +50,9 @@ pub struct Review {
 
 #[derive(Debug, Clone, Subcommand)]
 enum Action {
-    /// List pending email requests, one address per line.
+    #[command(about = "List pending email requests, one address per line.")]
     List,
-    /// Allow a requested address to sign up. No mail is sent.
+    #[command(about = "Allow a requested address to sign up. No mail is sent.")]
     Accept { email: String },
 }
 

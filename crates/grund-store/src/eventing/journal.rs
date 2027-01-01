@@ -73,8 +73,6 @@ impl Batch<'_> {
 }
 
 impl Log {
-    /// Finish prepared operations even if the original client lost its receipt.
-    /// Never discard an in-flight intent or replay one without its prepared SQL.
     pub async fn recover(&self) -> anyhow::Result<()> {
         let ids: Vec<Uuid> =
             sqlx::query_scalar("SELECT id FROM grund_pending_decisions ORDER BY created_at")

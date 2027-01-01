@@ -140,8 +140,6 @@ pub async fn decide(
     if !browser.form_is_genuine(&form.csrf) {
         return forged(&state, &browser);
     }
-    // A canonical UUID is longer than any valid username. Never put
-    // addresses in the path or decide a later request from a stale page.
     if let Ok(id) = uuid::Uuid::parse_str(&username)
         && username.len() == 36
     {

@@ -630,7 +630,6 @@ impl Social {
         let Ok(email) = EmailAddress::parse(&pending.email) else {
             return Ok(CompleteOutcome::Expired);
         };
-        // Mode or invitation status can change while the provider flow is parked.
         if gate::access(&self.state, email.normalized()).await? != gate::Access::Allowed {
             return Ok(CompleteOutcome::SignupDenied);
         }

@@ -45,8 +45,6 @@ pub type VmAlias = (Uuid, Uuid, DateTime<Utc>);
 /// Long-running work owned by an extension.
 pub type ExtensionWorker = Pin<Box<dyn Future<Output = Result<(), MadError>> + Send>>;
 
-/// Resolve against the customer's history at placement. Extension ordering
-/// does not determine which of several rentals of the same host was in use.
 pub(crate) fn leased_machine_id(
     machine: Uuid,
     placed_at: DateTime<Utc>,

@@ -1116,7 +1116,6 @@ async fn migration_45_extends_the_existing_44_credential_ledger_without_rewritin
     baseline.run(&pool).await.unwrap();
     let events = Log::new(pool.clone());
     events.prepare().await.unwrap();
-    // Seed the address as schema 44 did, before the signup request table existed.
     let username = name("pre45");
     let (mut registration, actor) = registration(&events, &username).await;
     sqlx::query(

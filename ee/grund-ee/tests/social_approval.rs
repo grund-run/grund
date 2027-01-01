@@ -98,8 +98,6 @@ async fn legacy_waiting_accounts_keep_their_review_and_verification_flow(pool: P
         request_id: Uuid::now_v7(),
         address: "127.0.0.1".into(),
     };
-    // Reproduce the old registered + approval-requested streams, not just
-    // the SQL flags. Both decisions must still work after an upgrade.
     for username in ["legacy-allow", "legacy-deny"] {
         let form = SignupForm {
             username: username.into(),

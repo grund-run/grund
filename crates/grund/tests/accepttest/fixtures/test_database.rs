@@ -72,8 +72,6 @@ fn drop_database(admin: String, name: String) {
             .build()?;
         runtime.block_on(async {
             let mut connection = sqlx::PgConnection::connect(&admin).await?;
-            // A killed test server can leave a prepared decision blocking slot creation
-            // cluster-wide. Only discard these in our own doomed fixture database.
             sqlx::query("SELECT pg_terminate_backend(pid,5000) FROM pg_stat_activity WHERE datname=$1 AND pid<>pg_backend_pid()")
                 .bind(&name)
                 .execute(&mut connection)

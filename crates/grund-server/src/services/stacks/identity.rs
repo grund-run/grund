@@ -1,10 +1,7 @@
-//! A stack pins a physical machine; only its customer-facing identity leaves the service.
-
 use super::*;
 use crate::extension::{VmAlias, leased_machine_id};
 use tokio::sync::OnceCell;
 
-/// One organisation's history, loaded at most once per page of stacks.
 pub(super) struct StackMachines<'a> {
     state: &'a State,
     org: Uuid,
@@ -28,10 +25,6 @@ impl<'a> StackMachines<'a> {
         let Some(machine) = machine else {
             return Ok(None);
         };
-        // Revisions, restarts and progress events can all repeat an old pin. Use the
-        // start of this uninterrupted placement, bounded by the response version
-        // (including old idempotency receipts). Deletion clears the pin. Only a
-        // preview with no existing pin selects from the organisation's pool now.
         let (stack, version) = pin.unzip();
         let placement: Option<(bool, Option<DateTime<Utc>>)> = sqlx::query_as(
             "SELECT m.pool = 'organisation', CASE
@@ -74,8 +67,6 @@ impl<'a> StackMachines<'a> {
 }
 
 impl Stacks {
-    /// Stored receipts use the internal pin, including receipts from older servers.
-    /// Resolve after releasing the transaction: extensions may need a pool slot.
     pub(in crate::services) async fn public_receipt(
         &self,
         org: Uuid,

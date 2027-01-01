@@ -98,7 +98,6 @@ impl State {
             .iter()
             .find_map(|extension| extension.volume_backend(self))
     }
-    /// Historical machine identities, scoped to the customer, not the current lessee.
     pub(crate) async fn machine_aliases(
         &self,
         organisation_id: uuid::Uuid,
