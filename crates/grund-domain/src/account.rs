@@ -160,7 +160,7 @@ impl Account {
 
 impl mire::Snapshot for Account {
     const SNAPSHOT_VERSION: i32 = 1;
-    const SNAPSHOT_FREQUENCY: i64 = 100;
+    const SNAPSHOT_FREQUENCY: u64 = 100;
 }
 
 #[derive(Debug, Clone)]
@@ -205,6 +205,8 @@ pub enum AccountError {
 }
 
 impl mire::Command for AccountCommand {
+    const KIND: &'static str = "grund-account.command";
+
     type Aggregate = Account;
     type Error = AccountError;
     type Events = Vec<AccountEvent>;

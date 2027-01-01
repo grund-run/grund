@@ -20,3 +20,21 @@ pub mod removal;
 pub mod run;
 pub mod stack;
 pub mod volume;
+
+#[cfg(test)]
+#[derive(Default)]
+struct Scenario<A> {
+    state: A,
+    event_count: usize,
+}
+
+#[cfg(test)]
+impl<A: mire::Aggregate> Scenario<A> {
+    fn decide<C: mire::Command<Aggregate = A>>(&mut self, command: C) -> Result<(), C::Error> {
+        for event in command.handle(&self.state)? {
+            self.state.apply(&event);
+            self.event_count += 1;
+        }
+        Ok(())
+    }
+}

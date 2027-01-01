@@ -46,6 +46,7 @@ services:
 
   postgres:
     image: postgres:18-alpine
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_prepared_transactions=100"]
     depends_on:
       init:
         condition: service_completed_successfully

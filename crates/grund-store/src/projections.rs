@@ -2,19 +2,20 @@
 //!
 //! Each `apply_*` function is the single definition of what an event means for
 //! the read model. The write path ([`crate::work::Work`]) calls it inside the
-//! transaction that records the event; [`Projections`] calls it again from a
-//! `mire::ProjectionRunner` for catch-up and rebuilds. Every statement is
+//! transaction that records the event; the [`crate::delivery::Model`] handlers
+//! call it again for catch-up and rebuilds. Every statement is
 //! guarded by `stream_version`, so an older event never moves a row back and
 //! a replay changes nothing.
 
 use grund_domain::{
-    account::Account,
+    account::{Account, AccountEvent},
     machine::{Machine, MachineEvent, Pool},
     organisation::{Organisation, OrganisationEvent},
 };
-use mire::{HandledEvent, TransactionalEventHandler};
 use sqlx::PgConnection;
 use uuid::Uuid;
+
+use crate::delivery::{Model, PageEvent};
 
 /// Subscription ids; bump the suffix to rebuild a read model from scratch.
 pub const ACCOUNT_SUBSCRIPTION: &str = "grund-account-read-model-v1";
@@ -522,89 +523,89 @@ pub fn stream_uuid(stream_id: &str, category: &str) -> anyhow::Result<Uuid> {
         .and_then(|id| Ok(Uuid::parse_str(id)?))
 }
 
-/// The account read model, for a `mire::ProjectionRunner`.
+/// The account read model.
 pub struct AccountProjection;
 
-impl TransactionalEventHandler for AccountProjection {
+impl Model for AccountProjection {
     type Aggregate = Account;
 
-    async fn handle(
+    async fn apply(
         &self,
-        event: HandledEvent<grund_domain::account::AccountEvent>,
+        event: PageEvent<AccountEvent>,
         connection: &mut PgConnection,
     ) -> anyhow::Result<()> {
-        let id = stream_uuid(event.stream_id(), grund_domain::account::ACCOUNT_CATEGORY)?;
-        apply_account(id, event.stream_version(), &event.event, connection).await?;
+        let id = stream_uuid(&event.stream_id, grund_domain::account::ACCOUNT_CATEGORY)?;
+        apply_account(id, event.version, &event.event, connection).await?;
         Ok(())
     }
 }
 
-/// The organisation read model, for a `mire::ProjectionRunner`.
+/// The organisation read model.
 pub struct OrganisationProjection;
 
-impl TransactionalEventHandler for OrganisationProjection {
+impl Model for OrganisationProjection {
     type Aggregate = Organisation;
 
-    async fn handle(
+    async fn apply(
         &self,
-        event: HandledEvent<OrganisationEvent>,
+        event: PageEvent<OrganisationEvent>,
         connection: &mut PgConnection,
     ) -> anyhow::Result<()> {
         let id = stream_uuid(
-            event.stream_id(),
+            &event.stream_id,
             grund_domain::organisation::ORGANISATION_CATEGORY,
         )?;
-        apply_organisation(id, event.stream_version(), &event.event, connection).await?;
+        apply_organisation(id, event.version, &event.event, connection).await?;
         Ok(())
     }
 }
 
-/// The machine read model, for a `mire::ProjectionRunner`.
+/// The machine read model.
 pub struct MachineProjection;
 
-impl TransactionalEventHandler for MachineProjection {
+impl Model for MachineProjection {
     type Aggregate = Machine;
 
-    async fn handle(
+    async fn apply(
         &self,
-        event: HandledEvent<MachineEvent>,
+        event: PageEvent<MachineEvent>,
         connection: &mut PgConnection,
     ) -> anyhow::Result<()> {
-        let id = stream_uuid(event.stream_id(), grund_domain::machine::MACHINE_CATEGORY)?;
-        apply_machine(id, event.stream_version(), &event.event, connection).await?;
+        let id = stream_uuid(&event.stream_id, grund_domain::machine::MACHINE_CATEGORY)?;
+        apply_machine(id, event.version, &event.event, connection).await?;
         Ok(())
     }
 }
 
-/// The app read model, for a `mire::ProjectionRunner`.
+/// The app read model.
 pub struct AppProjection;
 
-impl TransactionalEventHandler for AppProjection {
+impl Model for AppProjection {
     type Aggregate = grund_domain::app::App;
 
-    async fn handle(
+    async fn apply(
         &self,
-        event: HandledEvent<grund_domain::app::AppEvent>,
+        event: PageEvent<grund_domain::app::AppEvent>,
         connection: &mut PgConnection,
     ) -> anyhow::Result<()> {
-        let id = stream_uuid(event.stream_id(), grund_domain::app::APP_CATEGORY)?;
-        crate::apps::apply_app(id, event.stream_version(), &event.event, connection).await?;
+        let id = stream_uuid(&event.stream_id, grund_domain::app::APP_CATEGORY)?;
+        crate::apps::apply_app(id, event.version, &event.event, connection).await?;
         Ok(())
     }
 }
 
 pub struct VolumeProjection;
 
-impl TransactionalEventHandler for VolumeProjection {
+impl Model for VolumeProjection {
     type Aggregate = grund_domain::volume::Volume;
 
-    async fn handle(
+    async fn apply(
         &self,
-        event: HandledEvent<grund_domain::volume::VolumeEvent>,
+        event: PageEvent<grund_domain::volume::VolumeEvent>,
         connection: &mut PgConnection,
     ) -> anyhow::Result<()> {
-        let id = stream_uuid(event.stream_id(), grund_domain::volume::VOLUME_CATEGORY)?;
-        crate::volumes::apply_volume(id, event.stream_version(), &event.event, connection).await?;
+        let id = stream_uuid(&event.stream_id, grund_domain::volume::VOLUME_CATEGORY)?;
+        crate::volumes::apply_volume(id, event.version, &event.event, connection).await?;
         Ok(())
     }
 }

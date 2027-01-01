@@ -49,7 +49,7 @@ async fn a_removed_catalogue_service_rejects_the_entire_plan_without_creating_ch
         registry.image("acme/web", "1"),
     );
     let before = resources(&pool).await?;
-    let events: i64 = sqlx::query_scalar("SELECT count(*) FROM es_events")
+    let events: i64 = sqlx::query_scalar("SELECT count(*) FROM mire_events")
         .fetch_one(&pool)
         .await?;
     for method in ["PreviewStack", "DeployStack"] {
@@ -63,7 +63,7 @@ async fn a_removed_catalogue_service_rejects_the_entire_plan_without_creating_ch
             resources(&pool).await? == before,
             "a rejected catalogue plan created durable resources"
         );
-        let after: i64 = sqlx::query_scalar("SELECT count(*) FROM es_events")
+        let after: i64 = sqlx::query_scalar("SELECT count(*) FROM mire_events")
             .fetch_one(&pool)
             .await?;
         ensure!(after == events, "a rejected catalogue plan appended events");
@@ -97,7 +97,7 @@ async fn non_s3_producers_cannot_export_s3_credentials_or_region() -> anyhow::Re
     registry.publish("acme/web", "1");
     let image = registry.image("acme/web", "1");
     let before = resources(&pool).await?;
-    let events: i64 = sqlx::query_scalar("SELECT count(*) FROM es_events")
+    let events: i64 = sqlx::query_scalar("SELECT count(*) FROM mire_events")
         .fetch_one(&pool)
         .await?;
     for producer in [format!("image: {image}"), "template: redis".into()] {
@@ -116,7 +116,7 @@ async fn non_s3_producers_cannot_export_s3_credentials_or_region() -> anyhow::Re
                     resources(&pool).await? == before,
                     "rejected S3 output allocated resources"
                 );
-                let after: i64 = sqlx::query_scalar("SELECT count(*) FROM es_events")
+                let after: i64 = sqlx::query_scalar("SELECT count(*) FROM mire_events")
                     .fetch_one(&pool)
                     .await?;
                 ensure!(after == events, "rejected S3 output appended events");

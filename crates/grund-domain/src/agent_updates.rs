@@ -553,7 +553,7 @@ impl mire::Aggregate for AgentUpdates {
 
 impl mire::Snapshot for AgentUpdates {
     const SNAPSHOT_VERSION: i32 = 5;
-    const SNAPSHOT_FREQUENCY: i64 = 100;
+    const SNAPSHOT_FREQUENCY: u64 = 100;
 }
 
 /// Pure decisions; clocks and observed boot identities come from the caller.
@@ -698,6 +698,8 @@ impl AgentUpdates {
 }
 
 impl mire::Command for Command {
+    const KIND: &'static str = "grund-agent-updates.command";
+
     type Aggregate = AgentUpdates;
     type Error = Error;
     type Events = Vec<Event>;

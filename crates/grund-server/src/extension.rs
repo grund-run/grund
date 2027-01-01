@@ -25,6 +25,7 @@ use crate::{
 };
 use sqlx::{PgConnection, PgPool};
 
+pub(crate) use types::leased_machine_id;
 pub use types::{
     AppDrainReceipts, CapacityWaiting, ExtensionWorker, ExternalMachine, LoginProvider,
     MachineAddOption, VmAlias,
@@ -35,6 +36,9 @@ pub use work::ExtensionWork;
 pub trait Extension: Send + Sync + 'static {
     /// Its name, for logs.
     fn name(&self) -> &'static str;
+
+    /// Register private stream codecs before recovering interrupted work.
+    fn register_events(&self, _events: &mut grund_store::eventing::Log) {}
 
     /// Routes to merge into the page router, under the same middleware as
     /// the core's pages.

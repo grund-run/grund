@@ -514,7 +514,7 @@ impl mire::Aggregate for App {
 
 impl mire::Snapshot for App {
     const SNAPSHOT_VERSION: i32 = 7;
-    const SNAPSHOT_FREQUENCY: i64 = 100;
+    const SNAPSHOT_FREQUENCY: u64 = 100;
 }
 
 /// What can be asked of an app. Authorization is the service's, before.
@@ -607,6 +607,8 @@ pub enum AppError {
 }
 
 impl mire::Command for AppCommand {
+    const KIND: &'static str = "grund-app.command";
+
     type Aggregate = App;
     type Error = AppError;
     type Events = Vec<AppEvent>;

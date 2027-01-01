@@ -645,7 +645,7 @@ async fn observed_once(
 
 async fn private_arguments(given: &Given, sentinel: &str, agent: &Process) -> anyhow::Result<()> {
     let fixture = &given.testcase.fixture;
-    for table in ["es_events", "grund_run_requests", "grund_runs"] {
+    for table in ["mire_events", "grund_run_requests", "grund_runs"] {
         ensure!(fixture.count(&format!("SELECT count(*) FROM {table} t WHERE position('{sentinel}' in to_jsonb(t)::text) > 0")).await? == 0, "argument sentinel leaked to {table}");
     }
     ensure!(fixture.count(&format!("SELECT count(*) FROM grund_run_payloads t WHERE position('{sentinel}' in to_jsonb(t)::text) > 0")).await? > 0, "arguments were never attached to the access-controlled payload");
@@ -891,7 +891,7 @@ async fn real_container_entrypoint_exit23_cli_replay_cancellation_and_restart_de
     observed_once(&when, &then, org, id, &marker).await?;
     let event_count = fixture
         .count(&format!(
-            "SELECT count(*) FROM es_events WHERE stream_id = 'grund-run-{id}'"
+            "SELECT count(*) FROM mire_events WHERE stream_id = 'grund-run-{id}'"
         ))
         .await?;
     ensure!(
@@ -911,7 +911,7 @@ async fn real_container_entrypoint_exit23_cli_replay_cancellation_and_restart_de
     ensure!(
         fixture
             .count(&format!(
-                "SELECT count(*) FROM es_events WHERE stream_id = 'grund-run-{id}'"
+                "SELECT count(*) FROM mire_events WHERE stream_id = 'grund-run-{id}'"
             ))
             .await?
             == event_count

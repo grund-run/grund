@@ -201,6 +201,21 @@ minutes. To run a published image instead, set `GRUND_IMAGE` and
 `GRUND_PULL_POLICY=missing` in `.env`. Every setting is documented in
 [.env.example](.env.example).
 
+External PostgreSQL must have `wal_level=logical`, an available logical
+replication slot and WAL sender, and `max_prepared_transactions` sized for
+concurrent writes (100 in Compose). The writer needs replication permission,
+permission to create a publication and access to `pg_control_system()`. Monitor
+slot lag and unresolved prepared transactions. Do not manually roll back a
+`grund:` transaction: some of its events may already be committed. Restart
+the matching binary to complete interrupted decisions. After a database
+promotion, verify the previous writer is excluded and acknowledged history
+survived before authorizing a Mire writer transition. For TLS supply the
+trusted server CA using `sslrootcert`.
+
+This version is **not** a rolling upgrade from the `es_events` store. Stop
+writers and complete a verified, fenced import before starting it on a
+populated legacy database. Never start the old writer after native writes.
+
 Startup migrations use separate database sessions with `statement_timeout=0`,
 including extension and event-store migrations. Runtime query timeouts remain
 controlled by `GRUND_DATABASE_STATEMENT_TIMEOUT`; migration sessions are closed
@@ -442,6 +457,23 @@ is queued or sent. See [.env.example](.env.example).
   get their own organisations while open signup is enabled. Reserved names,
   including `admin` and `grund`, cannot be claimed by an ordinary
   organisation create or rename.
+- For manual sign-up approval on a `multi` instance, set `GRUND_SIGNUP_MODE=approval`.
+  `/signup` collects just an email. Operator owners and admins can review
+  requests at `/settings/signup-requests`. On the server, run
+  `grund account-admin requests list`, then `grund account-admin requests accept EMAIL`.
+  Tell the person to return to `/signup` with that email. Acceptance sends no
+  mail, creates no account and grants no membership or hosted access. Password
+  registration still requires email verification. For a new social account,
+  use the approved address verified by the provider. Active organisation and
+  hosted invitations bypass review. Owner setup and existing sign-ins are separate.
+  `GRUND_SIGNUP_MODE=closed` disables ordinary registration.
+- Existing accounts keep their verification links and can request new ones.
+  They are not added to the allowlist. For accounts awaiting review from an
+  older version, `grund account-admin requests` still lists usernames;
+  `grund account-admin accept USERNAME` queues verification mail and
+  `grund account-admin reject USERNAME` removes the waiting account.
+  `GRUND_UNVERIFIED_ACCOUNT_TTL=0` (the default) keeps unverified accounts
+  indefinitely. A positive value opts into automatic cleanup after that many hours.
 - Pages: `/signup`, `/signup/owner` (the setup link), `/verify`, `/login`, `/reset`, `/` (which opens your
   organisation), `/{org}`, `/{org}/members`, `/{org}/settings`,
   `/{org}/settings/tokens`, `/{org}/settings/registries`, `/orgs/new`,

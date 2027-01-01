@@ -468,7 +468,17 @@ fn validate_managed_topology(config: &serde_json::Value) -> CliResult<()> {
         || !(server["entrypoint"].is_null()
             || compose_command_is(&server["entrypoint"], &["/grund"]))
         || !(postgres["command"].is_null()
-            || compose_command_is(&postgres["command"], &["postgres"]))
+            || compose_command_is(&postgres["command"], &["postgres"])
+            || compose_command_is(
+                &postgres["command"],
+                &[
+                    "postgres",
+                    "-c",
+                    "wal_level=logical",
+                    "-c",
+                    "max_prepared_transactions=100",
+                ],
+            ))
         || !postgres["entrypoint"].is_null()
         || postgres["image"] != "postgres:18-alpine"
         || !compose_command_is(&init["command"], &["init", "--data-dir", "/var/lib/grund"])
@@ -1277,6 +1287,7 @@ mod tests {
                 },
                 "postgres":{
                     "image":"postgres:18-alpine",
+                    "command":["postgres", "-c", "wal_level=logical", "-c", "max_prepared_transactions=100"],
                     "networks":{"default":null},
                     "environment":{
                         "POSTGRES_DB":"grund",

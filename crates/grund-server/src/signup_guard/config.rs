@@ -50,8 +50,8 @@ pub struct SignupGuardArgs {
 
     /// Hours after which an account whose address is still unconfirmed is
     /// removed with its personal organisation, freeing its username. 0 keeps
-    /// them forever.
-    #[arg(long, env = "GRUND_UNVERIFIED_ACCOUNT_TTL", default_value_t = 72)]
+    /// them forever (the default).
+    #[arg(long, env = "GRUND_UNVERIFIED_ACCOUNT_TTL", default_value_t = 0)]
     pub unverified_account_ttl: u32,
 
     /// The domains read from GRUND_BLOCKED_EMAIL_DOMAINS_FILE at start.

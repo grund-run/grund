@@ -55,7 +55,7 @@ async fn past_the_daily_caps_sign_up_pauses_mail_stops_and_the_operator_hears() 
 }
 
 #[tokio::test]
-async fn an_unconfirmed_sign_up_is_removed_after_its_time_and_frees_its_username()
+async fn opting_into_cleanup_removes_old_unconfirmed_accounts_and_frees_the_username()
 -> anyhow::Result<()> {
     let Some((given, _, _)) = testcase_configured(&[]).await? else {
         return Ok(());
@@ -78,7 +78,9 @@ async fn an_unconfirmed_sign_up_is_removed_after_its_time_and_frees_its_username
         backlog.username
     );
     fixture.sql(&before).await?;
-    fixture.restart_with(&[]).await?;
+    fixture
+        .restart_with(&[("GRUND_UNVERIFIED_ACCOUNT_TTL", "72")])
+        .await?;
 
     let named = |username: &str| {
         format!("SELECT count(*) FROM grund_accounts WHERE username = '{username}'")

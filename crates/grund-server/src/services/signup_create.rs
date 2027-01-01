@@ -15,7 +15,6 @@ use crate::{
         signup::NewAccount,
         verification,
     },
-    signup_approval::alert,
     signup_guard::admission,
 };
 
@@ -29,7 +28,7 @@ impl Accounts {
         let account_id = Uuid::now_v7();
         let organisation_id = new.home.organisation_id().unwrap_or_else(Uuid::now_v7);
         let now = Utc::now();
-        let mail_allowed = !new.waits && self.admit_signup_mail(email.normalized()).await?;
+        let mail_allowed = self.admit_signup_mail(email.normalized()).await?;
         let mut work = Work::begin(&self.state.events, meta.request_id, "signup").await?;
         let method = RegistrationMethod::Password;
         let username_owned = username.clone();
@@ -40,10 +39,6 @@ impl Accounts {
             at: now,
         };
         work.account(account_id, register).await?;
-        if new.waits {
-            work.account(account_id, AccountCommand::RequestApproval { at: now })
-                .await?;
-        }
         organisations::create_home(&self.state, &mut work, new.home, account_id, username, now)
             .await?;
         accounts::insert_email(work.sql(), account_id, email.as_str(), email.normalized()).await?;
@@ -58,12 +53,7 @@ impl Accounts {
             self.queue_verification(work.sql(), &recipient).await?;
         }
         work.commit().await?;
-        if new.waits {
-            tracing::info!(%account_id, "account created; its sign-up waits for an admin");
-            alert::requested(&self.state, username.as_str()).await;
-        } else {
-            tracing::info!(%account_id, "account created");
-        }
+        tracing::info!(%account_id, "account created");
         wake(&self.state).await;
         Ok(())
     }

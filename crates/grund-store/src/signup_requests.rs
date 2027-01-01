@@ -1,13 +1,97 @@
-//! Sign-up requests (grund-docs design/signup-protection.md §8): accounts
-//! that asked while sign-up waits for an admin, as `grund_accounts` records
-//! them. A request is waiting from `ApprovalRequested` until `Approved`, or
-//! until `Removed` (rejected or expired) clears it.
+//! Manual admission by normalized email. Earlier releases created accounts
+//! before review; those requests remain separate and are decided by username.
 
 use chrono::{DateTime, Utc};
-use sqlx::{PgConnection, PgExecutor};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
 use crate::account_removal::Candidate;
+
+/// Record the first request only. A repeat cannot reset an approval or its date.
+pub async fn request(pool: &PgPool, email: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO grund_signup_requests (email_normalized) SELECT $1 \
+         WHERE NOT EXISTS (SELECT FROM grund_account_emails WHERE email_normalized = $1) \
+         ON CONFLICT (email_normalized) DO NOTHING",
+    )
+    .bind(email)
+    .execute(pool)
+    .await
+    .map(|result| result.rows_affected() == 1)
+}
+
+/// `None` for an unknown address, `Some(false)` while awaiting a decision.
+pub async fn approval(pool: &PgPool, email: &str) -> Result<Option<bool>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT accepted_at IS NOT NULL FROM grund_signup_requests WHERE email_normalized=$1",
+    )
+    .bind(email)
+    .fetch_optional(pool)
+    .await
+}
+
+/// Addresses the operator has not yet accepted.
+pub async fn pending(pool: &PgPool) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT email_normalized FROM grund_signup_requests WHERE accepted_at IS NULL \
+         ORDER BY email_normalized",
+    )
+    .fetch_all(pool)
+    .await
+}
+
+/// Accept an existing request. Concurrent and repeated acceptance preserve the first decision.
+pub async fn accept(pool: &PgPool, email: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "WITH changed AS (UPDATE grund_signup_requests SET accepted_at=clock_timestamp() \
+          WHERE email_normalized=$1 AND accepted_at IS NULL RETURNING 1) \
+         SELECT EXISTS (SELECT FROM changed) OR EXISTS \
+          (SELECT FROM grund_signup_requests WHERE email_normalized=$1)",
+    )
+    .bind(email)
+    .fetch_one(pool)
+    .await
+}
+
+/// The admin page identifies a request by an opaque id, never an address in a URL.
+#[derive(sqlx::FromRow)]
+pub struct AddressRequest {
+    pub request_id: Uuid,
+    pub email_normalized: String,
+    pub requested_at: DateTime<Utc>,
+}
+
+pub async fn addresses(pool: &PgPool, limit: i64) -> Result<Vec<AddressRequest>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT request_id, email_normalized, requested_at FROM grund_signup_requests \
+         WHERE accepted_at IS NULL ORDER BY requested_at, request_id LIMIT $1",
+    )
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+}
+
+/// Only the first decision on this particular request takes effect. Dismissing
+/// it does not prevent the address from making a fresh request later.
+pub async fn decide_address(
+    pool: &PgPool,
+    id: Uuid,
+    accept_by: Option<Uuid>,
+) -> Result<bool, sqlx::Error> {
+    let query = match accept_by {
+        Some(admin) => sqlx::query(
+            "UPDATE grund_signup_requests SET accepted_at = clock_timestamp(), accepted_by = $2 \
+             WHERE request_id = $1 AND accepted_at IS NULL",
+        )
+        .bind(id)
+        .bind(admin),
+        None => sqlx::query(
+            "DELETE FROM grund_signup_requests WHERE request_id = $1 AND accepted_at IS NULL",
+        )
+        .bind(id),
+    };
+    Ok(query.execute(pool).await?.rows_affected() == 1)
+}
 
 /// A waiting request, as the admins' list shows it.
 #[derive(Debug, Clone, sqlx::FromRow)]

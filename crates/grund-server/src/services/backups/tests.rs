@@ -22,7 +22,7 @@ pub(super) async fn state(pool: sqlx::PgPool) -> anyhow::Result<State> {
     config.license_key = None;
     config.license_key_file = None;
     let secret = Arc::new(crate::secrets::SecretKey::generate());
-    let events = mire::EventStore::new(pool.clone());
+    let events = grund_store::eventing::Log::new(pool.clone());
     let certificates =
         crate::certificates::Certificates::new(&config, pool.clone(), secret.clone());
     let hearing = Arc::new(crate::hearing::Hearing::new(Utc::now()));
@@ -217,7 +217,7 @@ async fn resources(state: &State) -> anyhow::Result<serde_json::Value> {
          'attempts',(SELECT jsonb_agg(to_jsonb(a) ORDER BY attempt_id) FROM grund_volume_backup_attempts a), \
          'requests',(SELECT jsonb_agg(to_jsonb(r) ORDER BY organisation_id,app_id,idempotency_key) FROM grund_volume_idempotency r), \
          'documents',(SELECT jsonb_agg(to_jsonb(d) ORDER BY machine_id) FROM grund_machine_documents d), \
-         'events',(SELECT count(*) FROM es_events))",
+         'events',(SELECT count(*) FROM mire_events))",
     ).fetch_one(&state.pool).await?.0)
 }
 

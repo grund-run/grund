@@ -34,7 +34,7 @@ use grund_server::{
         outbox::wake as outbox_wake,
         passwords::{Passwords, PasswordsState},
     },
-    signup_approval::{alert, gate, mode::SignupMode},
+    signup_approval::{gate, mode::SignupMode},
     state::State,
 };
 
@@ -56,7 +56,6 @@ struct NewSocialAccount<'a> {
     username: &'a Username,
     email: &'a EmailAddress,
     home: Home,
-    waits: bool,
 }
 
 /// Why a social sign-up is refused on a `single` instance that has its admin.
@@ -270,6 +269,7 @@ pub fn read_id_token(
 /// How a callback ended.
 #[derive(Debug)]
 pub enum CallbackOutcome {
+    SignupDenied,
     SignIn(Uuid),
     ChooseUsername,
     Link { email: String },
@@ -279,6 +279,7 @@ pub enum CallbackOutcome {
 /// How the choose-a-username step ended.
 #[derive(Debug)]
 pub enum CompleteOutcome {
+    SignupDenied,
     SignIn(Uuid),
     Invalid(String),
     Expired,
@@ -465,15 +466,15 @@ impl Social {
                 "Your provider has not verified your email address. Verify it there, then try again.",
             )),
             Next::ChooseUsername => {
+                let email = email.expect("a verified identity has a parsed email");
+                if gate::access(&self.state, email.normalized()).await? != gate::Access::Allowed {
+                    return Ok(CallbackOutcome::SignupDenied);
+                }
                 let suggestion = identity
                     .suggested_name
                     .as_deref()
                     .and_then(Username::suggest)
-                    .or_else(|| {
-                        email
-                            .as_ref()
-                            .and_then(|e| Username::suggest(e.local_part()))
-                    });
+                    .or_else(|| Username::suggest(email.local_part()));
                 social::park(
                     &self.state.pool,
                     &digest,
@@ -629,14 +630,16 @@ impl Social {
         let Ok(email) = EmailAddress::parse(&pending.email) else {
             return Ok(CompleteOutcome::Expired);
         };
+        // Mode or invitation status can change while the provider flow is parked.
+        if gate::access(&self.state, email.normalized()).await? != gate::Access::Allowed {
+            return Ok(CompleteOutcome::SignupDenied);
+        }
         let account_id = Uuid::now_v7();
-        let waits = gate::waits(&self.state, email.normalized()).await?;
         let new = NewSocialAccount {
             account_id,
             username: &username,
             email: &email,
             home,
-            waits,
         };
         completed(self.create(&new, &pending, meta).await, account_id)
     }
@@ -666,10 +669,8 @@ impl Social {
             method: RegistrationMethod::Social { provider },
             at: now,
         };
-        let request = new
-            .waits
-            .then_some(AccountCommand::RequestApproval { at: now });
         let commands = [
+            register,
             AccountCommand::VerifyEmail {
                 email_digest: crypto::email_digest(email.normalized()),
                 at: now,
@@ -680,7 +681,7 @@ impl Social {
                 at: now,
             },
         ];
-        for command in std::iter::once(register).chain(request).chain(commands) {
+        for command in commands {
             work.account(account_id, command).await?;
         }
         organisations::create_home(&self.state, &mut work, new.home, account_id, username, now)
@@ -690,10 +691,7 @@ impl Social {
         accounts::insert_identity(work.sql(), identity_id, provider, subject, account_id).await?;
         account_events::queue_account(&self.state, work.sql(), account_id, provider).await?;
         work.commit().await?;
-        tracing::info!(%account_id, provider = %pending.provider, waits = new.waits, "account created by social sign-in");
-        if new.waits {
-            alert::requested(&self.state, username.as_str()).await;
-        }
+        tracing::info!(%account_id, provider = %pending.provider, "account created by social sign-in");
         if self.state.config.account_events.enabled() {
             outbox_wake(&self.state).await;
         }

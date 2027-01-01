@@ -1,9 +1,7 @@
 //! grund's PostgreSQL store.
 //!
-//! Two migrators share one database: [`MIGRATOR`] owns every `grund_*` table,
-//! and mire owns `es_*` (the event log). Both run at startup before anything
-//! is served, and both are idempotent and serialised by advisory locks, so
-//! replicas starting together are safe.
+//! Grund owns business tables and the pending decision journal. Mire owns
+//! event history, publication and subscription checkpoints.
 
 pub mod account_projection;
 pub mod account_removal;
@@ -17,12 +15,14 @@ pub mod apps;
 pub mod backup;
 pub mod billing_epochs;
 pub mod certificates;
+pub mod delivery;
 pub mod device_logins;
 pub mod doctor;
 pub mod domain_claims;
 pub mod domain_setup;
 pub mod domains;
 pub mod entry;
+pub mod eventing;
 pub mod machine_activity;
 pub mod machine_recovery;
 pub mod machines;
@@ -65,9 +65,6 @@ pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();
 /// Applies grund's migrations and mire's, in that order.
 pub async fn migrate(pool: &PgPool) -> anyhow::Result<()> {
     MIGRATOR.run(pool).await.context("apply grund migrations")?;
-    mire::EventStore::new(pool.clone())
-        .migrate()
-        .await
-        .context("apply mire (event store) migrations")?;
+    eventing::Log::new(pool.clone()).prepare().await?;
     Ok(())
 }

@@ -9,8 +9,8 @@ use sqlx::PgPool;
 async fn arguments_are_erasable_but_never_copied_into_audit_or_receipts(
     pool: PgPool,
 ) -> anyhow::Result<()> {
-    let events = mire::EventStore::new(pool.clone());
-    events.migrate().await?;
+    crate::migrate(&pool).await?;
+    let events = crate::eventing::Log::new(pool.clone());
     let mut request = request(&pool).await?;
     request.requested_at -= Duration::days(9);
     request.deadline -= Duration::days(9);
@@ -34,7 +34,7 @@ async fn arguments_are_erasable_but_never_copied_into_audit_or_receipts(
     assert!(get(&pool, Uuid::now_v7(), id).await?.is_none());
     assert!(args(&pool, Uuid::now_v7(), id).await?.is_none());
     let durable: String = sqlx::query_scalar(
-        "SELECT string_agg(row_to_json(e)::text,'') FROM es_events e WHERE stream_id=$1",
+        "SELECT string_agg(row_to_json(e)::text,'') FROM mire_events e WHERE tenant='grund' AND stream_id=$1",
     )
     .bind(format!("grund-run-{id}"))
     .fetch_one(&pool)
@@ -204,8 +204,8 @@ async fn uncertain_execution_holds_the_service_fence_and_capacity_until_absence(
 async fn rolling_back_a_request_leaves_no_projection_payload_or_event(
     pool: PgPool,
 ) -> anyhow::Result<()> {
-    let events = mire::EventStore::new(pool.clone());
-    events.migrate().await?;
+    crate::migrate(&pool).await?;
+    let events = crate::eventing::Log::new(pool.clone());
     let request = request(&pool).await?;
     let id = Uuid::now_v7();
     {

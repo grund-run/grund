@@ -150,6 +150,7 @@ pub async fn callback(
         .await?
     {
         CallbackOutcome::SignIn(account_id) => signed_in(&state, &browser, account_id).await,
+        CallbackOutcome::SignupDenied => Ok(redirect("/signup")),
         CallbackOutcome::ChooseUsername => Ok(redirect("/auth/complete")),
         CallbackOutcome::Link { .. } => Ok(redirect("/auth/link")),
         CallbackOutcome::Refused(text) => message(
@@ -257,6 +258,7 @@ pub async fn complete(
         .await?
     {
         CompleteOutcome::SignIn(account_id) => signed_in(&state, &browser, account_id).await,
+        CompleteOutcome::SignupDenied => Ok(redirect("/signup")),
         CompleteOutcome::Invalid(error) => {
             if pending.is_none() {
                 return Ok(redirect("/login"));

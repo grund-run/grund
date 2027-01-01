@@ -9,6 +9,8 @@ use axum::{
     http::{StatusCode, Uri},
 };
 
+use grund_store::signup_requests;
+
 use crate::{
     services::{outbox::wake, sessions::Session},
     signup_approval::{
@@ -28,10 +30,9 @@ use crate::{
 
 /// A waiting request, as the page shows it.
 pub struct RequestRow {
-    pub username: String,
-    pub email: String,
-    pub method: &'static str,
-    pub requested: String,
+    pub target: String,
+    pub name: String,
+    pub detail: String,
 }
 
 pub struct SignupRequestsPage<'a> {
@@ -64,25 +65,34 @@ pub async fn page(
         Ok(session) => session,
         Err(answer) => return *answer,
     };
-    let rows: Vec<RequestRow> = requests(&state)
-        .waiting()
-        .await?
-        .into_iter()
-        .map(|request| RequestRow {
-            username: request.username,
-            email: request.email,
-            method: if request.social {
-                "social sign-in"
-            } else {
-                "password"
-            },
-            requested: request
-                .requested_at
-                .format("%-d %b %Y, %H:%M UTC")
-                .to_string(),
-        })
-        .collect();
+    let emails =
+        signup_requests::addresses(&state.pool, crate::signup_approval::requests::PAGE).await?;
+    let accounts = requests(&state).waiting().await?;
+    let mut rows = Vec::with_capacity(emails.len() + accounts.len());
+    for request in emails {
+        let asked = request.requested_at.format("%-d %b %Y, %H:%M UTC");
+        rows.push(RequestRow {
+            target: request.request_id.to_string(),
+            name: request.email_normalized,
+            detail: format!("Email only · asked {asked} · accepting sends no mail"),
+        });
+    }
+    for request in accounts {
+        let asked = request.requested_at.format("%-d %b %Y, %H:%M UTC");
+        let method = if request.social {
+            "social sign-in"
+        } else {
+            "password"
+        };
+        rows.push(RequestRow {
+            target: request.username.clone(),
+            name: request.username,
+            detail: format!("{} · {method} account · asked {asked}", request.email),
+        });
+    }
     let notice = match query.done.as_str() {
+        "allowed" => "Accepted. Ask the person to return to sign-up. No email was sent.",
+        "dismissed" => "Request rejected. No account was created.",
         "accepted" => "Accepted. A link to confirm the address is on its way.",
         "rejected" => "Rejected. The account is removed and its username is free.",
         _ => "",
@@ -129,6 +139,21 @@ pub async fn decide(
     };
     if !browser.form_is_genuine(&form.csrf) {
         return forged(&state, &browser);
+    }
+    // A canonical UUID is longer than any valid username. Never put
+    // addresses in the path or decide a later request from a stale page.
+    if let Ok(id) = uuid::Uuid::parse_str(&username)
+        && username.len() == 36
+    {
+        let (by, done) = match action.as_str() {
+            "accept" => (Some(session.account_id), "allowed"),
+            "reject" => (None, "dismissed"),
+            _ => return not_found_page(&state, &browser),
+        };
+        if !signup_requests::decide_address(&state.pool, id, by).await? {
+            return Ok(redirect(&format!("{PAGE}?error=gone")));
+        }
+        return Ok(redirect(&format!("{PAGE}?done={done}")));
     }
     let requests = requests(&state);
     let (decision, done) = match action.as_str() {

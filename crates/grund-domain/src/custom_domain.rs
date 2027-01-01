@@ -313,7 +313,7 @@ impl mire::Aggregate for Domain {
 
 impl mire::Snapshot for Domain {
     const SNAPSHOT_VERSION: i32 = 2;
-    const SNAPSHOT_FREQUENCY: i64 = 100;
+    const SNAPSHOT_FREQUENCY: u64 = 100;
 }
 
 /// What can be asked of a custom domain. Authorization, the DNS lookup and
@@ -382,6 +382,8 @@ pub enum DomainError {
 }
 
 impl mire::Command for DomainCommand {
+    const KIND: &'static str = "grund-custom-domain.command";
+
     type Aggregate = Domain;
     type Error = DomainError;
     type Events = Vec<DomainEvent>;
@@ -591,9 +593,10 @@ impl mire::Command for DomainCommand {
 
 #[cfg(test)]
 mod tests {
-    use mire::{Aggregate, AggregateRoot, Command};
+    use mire::{Aggregate, Command};
 
     use super::*;
+    use crate::Scenario;
 
     fn at() -> DateTime<Utc> {
         DateTime::from_timestamp(1_790_000_000, 0).unwrap()
@@ -619,9 +622,9 @@ mod tests {
         .unwrap()
     }
 
-    fn verified_parent() -> AggregateRoot<Domain> {
-        let mut root = AggregateRoot::new("parent");
-        root.execute(DomainCommand::Add {
+    fn verified_parent() -> Scenario<Domain> {
+        let mut root = Scenario::default();
+        root.decide(DomainCommand::Add {
             actor: Uuid::nil(),
             organisation_id: Uuid::from_u128(7),
             name: DomainName::parse("apps.example.com").unwrap(),
@@ -629,7 +632,7 @@ mod tests {
             at: at(),
         })
         .unwrap();
-        root.execute(DomainCommand::Verify {
+        root.decide(DomainCommand::Verify {
             actor: Uuid::nil(),
             at: at(),
         })
@@ -649,16 +652,16 @@ mod tests {
         }
     }
 
-    fn generated() -> AggregateRoot<Domain> {
+    fn generated() -> Scenario<Domain> {
         let mut parent = verified_parent();
         parent
-            .execute(DomainCommand::EnableAppDomain {
+            .decide(DomainCommand::EnableAppDomain {
                 actor: Uuid::nil(),
                 at: at(),
             })
             .unwrap();
-        let mut root = AggregateRoot::new("child");
-        root.execute(generate(
+        let mut root = Scenario::default();
+        root.decide(generate(
             &parent.state,
             "api.apps.example.com",
             parent.state.organisation_id,
@@ -807,15 +810,15 @@ mod tests {
             Err(DomainError::InvalidAuthority)
         ));
         parent
-            .execute(DomainCommand::Bind {
+            .decide(DomainCommand::Bind {
                 actor: Uuid::nil(),
                 app_id: Uuid::from_u128(2),
                 at: at(),
             })
             .unwrap();
-        let before = parent.pending_count();
-        parent.execute(enable()).unwrap();
-        assert_eq!(parent.pending_count(), before + 1);
+        let before = parent.event_count;
+        parent.decide(enable()).unwrap();
+        assert_eq!(parent.event_count, before + 1);
         assert!(parent.state.is_app_domain);
         assert_eq!(parent.state.app_id, Some(Uuid::from_u128(2)));
         assert!(
@@ -824,10 +827,10 @@ mod tests {
                 .app_domain_authority(Uuid::from_u128(10))
                 .is_ok()
         );
-        parent.execute(enable()).unwrap();
-        assert_eq!(parent.pending_count(), before + 1);
+        parent.decide(enable()).unwrap();
+        assert_eq!(parent.event_count, before + 1);
         parent
-            .execute(DomainCommand::Remove {
+            .decide(DomainCommand::Remove {
                 actor: Uuid::nil(),
                 at: at(),
             })
@@ -843,7 +846,7 @@ mod tests {
     fn generation_requires_the_parents_organisation_and_exactly_one_child_label() {
         let mut parent = verified_parent();
         parent
-            .execute(DomainCommand::EnableAppDomain {
+            .decide(DomainCommand::EnableAppDomain {
                 actor: Uuid::nil(),
                 at: at(),
             })
@@ -945,7 +948,7 @@ mod tests {
     #[test]
     fn a_generated_domain_records_parent_authority_and_cannot_move_or_become_a_parent() {
         let root = generated();
-        assert_eq!(root.pending_count(), 4);
+        assert_eq!(root.event_count, 4);
         assert!(root.state.exists);
         assert!(!root.state.is_app_domain);
         assert!(!root.state.assignment_disabled);
@@ -983,7 +986,7 @@ mod tests {
         ));
         let mut parent = verified_parent();
         parent
-            .execute(DomainCommand::EnableAppDomain {
+            .decide(DomainCommand::EnableAppDomain {
                 actor: Uuid::nil(),
                 at: at(),
             })
@@ -1037,23 +1040,23 @@ mod tests {
             actor: Uuid::nil(),
             at: at(),
         };
-        root.execute(suspend()).unwrap();
+        root.decide(suspend()).unwrap();
         assert_eq!(root.state.app_id, None);
         assert!(!root.state.assignment_disabled);
-        let before = root.pending_count();
-        root.execute(suspend()).unwrap();
-        assert_eq!(root.pending_count(), before);
+        let before = root.event_count;
+        root.decide(suspend()).unwrap();
+        assert_eq!(root.event_count, before);
         let unbind = || DomainCommand::Unbind {
             actor: Uuid::nil(),
             at: at(),
         };
-        root.execute(unbind()).unwrap();
+        root.decide(unbind()).unwrap();
         assert!(root.state.assignment_disabled);
-        assert_eq!(root.pending_count(), before + 1);
-        root.execute(unbind()).unwrap();
-        root.execute(suspend()).unwrap();
+        assert_eq!(root.event_count, before + 1);
+        root.decide(unbind()).unwrap();
+        root.decide(suspend()).unwrap();
         assert!(root.state.assignment_disabled);
-        assert_eq!(root.pending_count(), before + 1);
+        assert_eq!(root.event_count, before + 1);
         assert_eq!(
             (
                 root.state.parent_domain_id,
@@ -1077,13 +1080,13 @@ mod tests {
             app_id: Uuid::from_u128(1),
             at: at(),
         };
-        root.execute(bind()).unwrap();
+        root.decide(bind()).unwrap();
         assert!(!root.state.assignment_disabled);
         assert_eq!(root.state.app_id, Some(Uuid::from_u128(1)));
-        assert_eq!(root.pending_count(), before + 3);
-        root.execute(bind()).unwrap();
-        assert_eq!(root.pending_count(), before + 3);
-        root.execute(unbind()).unwrap();
+        assert_eq!(root.event_count, before + 3);
+        root.decide(bind()).unwrap();
+        assert_eq!(root.event_count, before + 3);
+        root.decide(unbind()).unwrap();
         assert!(root.state.assignment_disabled);
         assert_eq!(root.state.app_id, None);
     }
@@ -1093,13 +1096,13 @@ mod tests {
         for suspend_first in [false, true] {
             let mut root = generated();
             if suspend_first {
-                root.execute(DomainCommand::UnbindForAppDeletion {
+                root.decide(DomainCommand::UnbindForAppDeletion {
                     actor: Uuid::nil(),
                     at: at(),
                 })
                 .unwrap();
             }
-            root.execute(DomainCommand::Remove {
+            root.decide(DomainCommand::Remove {
                 actor: Uuid::nil(),
                 at: at(),
             })
@@ -1130,7 +1133,7 @@ mod tests {
         assert_eq!(<Domain as mire::Snapshot>::SNAPSHOT_VERSION, 2);
         let mut parent = verified_parent();
         parent
-            .execute(DomainCommand::EnableAppDomain {
+            .decide(DomainCommand::EnableAppDomain {
                 actor: Uuid::nil(),
                 at: at(),
             })
@@ -1145,7 +1148,7 @@ mod tests {
         );
         let mut child = generated();
         child
-            .execute(DomainCommand::Remove {
+            .decide(DomainCommand::Remove {
                 actor: Uuid::nil(),
                 at: at(),
             })

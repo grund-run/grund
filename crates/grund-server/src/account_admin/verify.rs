@@ -36,7 +36,7 @@ pub async fn run(command: VerifyAccountCommand) -> anyhow::Result<()> {
         println!("{username} is confirmed already");
         return Ok(());
     }
-    let events = mire::EventStore::new(pool.clone());
+    let events = grund_store::eventing::Log::new(pool.clone());
     let mut work = Work::begin(&events, Uuid::now_v7(), "operator-verify").await?;
     let email_digest = crypto::email_digest(&record.email_normalized);
     let verify = AccountCommand::VerifyEmail {

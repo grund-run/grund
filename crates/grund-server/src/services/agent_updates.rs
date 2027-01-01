@@ -774,7 +774,7 @@ pub async fn resume(database: &DatabaseArgs) -> anyhow::Result<AgentUpdates> {
 
 async fn administer(database: &DatabaseArgs, paused: Option<bool>) -> anyhow::Result<AgentUpdates> {
     let pool = crate::db::connect(database).await?;
-    let events = mire::EventStore::new(pool.clone());
+    let events = grund_store::eventing::Log::new(pool.clone());
     let mut work = Work::begin(&events, Uuid::now_v7(), "instance:local-admin").await?;
     let state = work.load_agent_updates().await?;
     if let Some(paused) = paused {

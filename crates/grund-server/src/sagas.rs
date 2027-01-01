@@ -19,16 +19,24 @@
 
 use std::{sync::Arc, time::Duration};
 
+use anyhow::Context;
 use chrono::Utc;
+use futures_util::FutureExt;
 use grund_domain::organisation::{Organisation, OrganisationCommand, OrganisationEvent};
-use grund_store::{organisations, work::Work};
-use mire::{EventStore, HandledEvent};
+use grund_store::{
+    delivery::{Model, PageEvent},
+    eventing::Log,
+    organisations,
+    work::Work,
+};
+use mire::{EventTypeStatic, effects::DeliveryError, routing::TenantId, store::ApplicationId};
 use mire_sagas::{
-    Emit, EmitPublisher, OutboxMessage, Output, PgSagaRunner, Saga, SagaBuilder, SagaWorker, Start,
-    task,
+    EffectOutcome, Emit, EmitPublisher, OutboxMessage, Output, PgSagaRunner, Publication, Saga,
+    SagaBuilder, SagaConfig, SagaWorker, Start, task,
 };
 use notmad::{Component, ComponentInfo, MadError};
 use serde::{Deserialize, Serialize};
+use tokio::sync::OnceCell;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -52,15 +60,15 @@ pub struct OrganisationDeletion;
 /// What the saga remembers about the request it serves.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DeletionState {
-    pub organisation_id: String,
-    pub request_id: String,
+    pub organisation_id: Uuid,
+    pub request_id: Uuid,
 }
 
 /// Asks billing whether the organisation may be deleted.
 #[derive(Debug, Clone, Serialize, Deserialize, mire::EventData)]
 #[mire(event_type = "grund.billing.check_deletion")]
 pub struct CheckDeletion {
-    pub organisation_id: String,
+    pub organisation_id: Uuid,
 }
 
 /// Billing's answer.
@@ -71,19 +79,12 @@ pub struct DeletionChecked {
     pub reason: String,
 }
 
-/// Billing's answer, as the next step reads it.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BillingDecision {
-    pub allowed: bool,
-    pub reason: String,
-}
-
 /// Deletes the organisation, or cancels the request, as billing decided.
 #[derive(Debug, Clone, Serialize, Deserialize, mire::EventData)]
 #[mire(event_type = "grund.organisation.conclude_deletion")]
 pub struct ConcludeDeletion {
-    pub organisation_id: String,
-    pub request_id: String,
+    pub organisation_id: Uuid,
+    pub request_id: Uuid,
     pub allowed: bool,
     pub reason: String,
 }
@@ -97,17 +98,17 @@ pub struct DeletionConcluded {
 
 fn ask_billing(mire_sagas::State(s): mire_sagas::State<DeletionState>) -> Emit {
     Emit::event(CheckDeletion {
-        organisation_id: s.organisation_id.clone(),
+        organisation_id: s.organisation_id,
     })
 }
 
 fn conclude(
     mire_sagas::State(s): mire_sagas::State<DeletionState>,
-    Output(decision): Output<BillingDecision>,
+    Output(decision): Output<DeletionChecked>,
 ) -> Emit {
     Emit::event(ConcludeDeletion {
-        organisation_id: s.organisation_id.clone(),
-        request_id: s.request_id.clone(),
+        organisation_id: s.organisation_id,
+        request_id: s.request_id,
         allowed: decision.allowed,
         reason: decision.reason,
     })
@@ -129,136 +130,174 @@ impl Saga for OrganisationDeletion {
             } => Some(Start {
                 instance_id: request_id.to_string(),
                 state: DeletionState {
-                    organisation_id: organisation_id.to_string(),
-                    request_id: request_id.to_string(),
+                    organisation_id: *organisation_id,
+                    request_id: *request_id,
                 },
             }),
             _ => None,
         })
         .step(
             "billing",
-            task(ask_billing).on_response(|answer: DeletionChecked| BillingDecision {
-                allowed: answer.allowed,
-                reason: answer.reason,
-            }),
+            task(ask_billing).on_response_event::<DeletionChecked>(),
         )
         .step(
             "conclude",
             task(conclude)
                 .after("billing")
-                .on_response(|done: DeletionConcluded| done)
+                .on_response_event::<DeletionConcluded>()
                 .terminal_success(),
         )
+        .allow_unhandled::<CheckDeletion>()
+        .allow_unhandled::<ConcludeDeletion>()
     }
 }
 
-/// Starts deletion sagas and reports on them.
+type Runner = Arc<PgSagaRunner<OrganisationDeletion>>;
+
+/// Shares a deletion runner between the request path, reaction and worker.
 #[derive(Clone)]
 pub struct Deletions {
-    runner: Arc<PgSagaRunner<OrganisationDeletion>>,
+    events: Log,
+    runner: Arc<OnceCell<Runner>>,
 }
 
 impl Deletions {
-    pub fn new(store: EventStore) -> Self {
+    pub fn new(events: Log) -> Self {
         Self {
-            runner: Arc::new(runner(store)),
+            events,
+            runner: Arc::new(OnceCell::new()),
         }
+    }
+
+    async fn runner(&self) -> anyhow::Result<&Runner> {
+        self.runner
+            .get_or_try_init(|| async {
+                let topology = OrganisationDeletion::build(SagaBuilder::for_saga());
+                let config = SagaConfig::new(TenantId::new("grund")?, ApplicationId::new("grund")?);
+                let store = self.events.native().await?;
+                Ok(Arc::new(PgSagaRunner::new(
+                    topology,
+                    store.clone(),
+                    config,
+                )?))
+            })
+            .await
     }
 
     /// Starts the saga for a `DeletionRequested`. Any other event, or a second
     /// start for the same request, does nothing.
     pub async fn start(&self, event: &OrganisationEvent) -> anyhow::Result<()> {
-        start(&self.runner, event).await
+        if matches!(event, OrganisationEvent::DeletionRequested { .. }) {
+            self.runner()
+                .await?
+                .trigger::<Organisation>(event)
+                .boxed()
+                .await?;
+        }
+        Ok(())
     }
-}
-
-fn runner(store: EventStore) -> PgSagaRunner<OrganisationDeletion> {
-    PgSagaRunner::new(OrganisationDeletion::build(SagaBuilder::for_saga()), store)
-}
-
-async fn start(
-    runner: &PgSagaRunner<OrganisationDeletion>,
-    event: &OrganisationEvent,
-) -> anyhow::Result<()> {
-    if matches!(event, OrganisationEvent::DeletionRequested { .. }) {
-        runner.trigger::<Organisation>(event).await?;
-    }
-    Ok(())
 }
 
 /// Starts deletion sagas from the organisation stream, at least once.
 pub struct DeletionTrigger {
-    runner: Arc<PgSagaRunner<OrganisationDeletion>>,
+    deletions: Deletions,
 }
 
 impl DeletionTrigger {
     pub fn new(deletions: &Deletions) -> Self {
         Self {
-            runner: deletions.runner.clone(),
+            deletions: deletions.clone(),
         }
     }
 }
 
-impl mire::EventHandler for DeletionTrigger {
+impl Model for DeletionTrigger {
     type Aggregate = Organisation;
 
-    async fn handle(&self, event: HandledEvent<OrganisationEvent>) -> anyhow::Result<()> {
-        start(&self.runner, &event.event).await
+    async fn apply(
+        &self,
+        event: PageEvent<OrganisationEvent>,
+        _: &mut sqlx::PgConnection,
+    ) -> anyhow::Result<()> {
+        self.deletions.start(&event.event).await
     }
 }
 
-/// Fulfils the saga's requests: asks billing, then deletes or cancels. An
-/// error is retried after [`RETRY_DELAY`] from the saga outbox.
-#[derive(Clone)]
+/// Answers each durable intent. Unavailable services retry after [`RETRY_DELAY`];
+/// a billing refusal is an answer, not a delivery error.
 pub struct DeletionPublisher {
     state: State,
-    deliver: Arc<PgSagaRunner<OrganisationDeletion>>,
+}
+
+fn invalid(error: impl std::fmt::Display) -> DeliveryError {
+    DeliveryError::Fail(error.to_string())
+}
+
+fn retry(error: impl std::fmt::Display) -> DeliveryError {
+    DeliveryError::Retry {
+        after: RETRY_DELAY,
+        reason: error.to_string(),
+    }
 }
 
 impl EmitPublisher for DeletionPublisher {
-    fn publish(&self, msg: OutboxMessage<'_>) -> impl Future<Output = anyhow::Result<()>> + Send {
-        let this = self.clone();
-        let event_type = msg.event_type.to_string();
-        let payload = msg.payload.clone();
-        let instance = msg.instance_id.to_string();
-        async move {
-            match event_type.as_str() {
-                "grund.billing.check_deletion" => {
-                    let request: CheckDeletion = serde_json::from_value(payload)?;
-                    let organisation_id = Uuid::parse_str(&request.organisation_id)?;
-                    let answer = match this.state.billing.check_deletion(organisation_id).await {
-                        Deletion::Allowed => DeletionChecked {
-                            allowed: true,
-                            reason: String::new(),
-                        },
-                        Deletion::Refused(reason) => DeletionChecked {
-                            allowed: false,
-                            reason,
-                        },
-                        Deletion::Unavailable => {
-                            anyhow::bail!("billing could not be asked; retrying")
-                        }
-                    };
-                    this.deliver.deliver(&instance, &answer).await?;
-                }
-                "grund.organisation.conclude_deletion" => {
-                    let request: ConcludeDeletion = serde_json::from_value(payload)?;
-                    let deleted = conclude_deletion(&this.state, &request).await?;
-                    this.deliver
-                        .deliver(&instance, &DeletionConcluded { deleted })
-                        .await?;
-                }
-                other => anyhow::bail!("organisation-deletion emitted an unknown request {other}"),
+    async fn publish(&self, msg: &OutboxMessage) -> Result<Publication, DeliveryError> {
+        let response = match msg.event_type() {
+            CheckDeletion::EVENT_TYPE => {
+                let request = CheckDeletion::deserialize(msg.payload()).map_err(invalid)?;
+                let check = self.state.billing.check_deletion(request.organisation_id);
+                let answer = match check.await {
+                    Deletion::Allowed => DeletionChecked {
+                        allowed: true,
+                        reason: String::new(),
+                    },
+                    Deletion::Refused(reason) => DeletionChecked {
+                        allowed: false,
+                        reason,
+                    },
+                    Deletion::Unavailable => return Err(retry("billing could not be asked")),
+                };
+                EffectOutcome::response(&answer)
             }
-            Ok(())
-        }
+            ConcludeDeletion::EVENT_TYPE => {
+                let request = ConcludeDeletion::deserialize(msg.payload()).map_err(invalid)?;
+                let deleted = conclude_deletion(&self.state, request)
+                    .await
+                    .map_err(retry)?;
+                EffectOutcome::response(&DeletionConcluded { deleted })
+            }
+            other => {
+                return Err(DeliveryError::Fail(format!(
+                    "unknown deletion request {other}"
+                )));
+            }
+        };
+        Ok(Publication::Completed(response.map_err(invalid)?))
     }
 }
 
-async fn conclude_deletion(state: &State, request: &ConcludeDeletion) -> anyhow::Result<bool> {
-    let organisation_id = Uuid::parse_str(&request.organisation_id)?;
-    let request_id = Uuid::parse_str(&request.request_id)?;
-    let now = Utc::now();
+async fn conclude_deletion(state: &State, request: ConcludeDeletion) -> anyhow::Result<bool> {
+    let organisation_id = request.organisation_id;
+    let request_id = request.request_id;
+    let organisation = state
+        .events
+        .load::<Organisation>(&organisation_id.to_string())
+        .await?
+        .context("missing organisation for deletion")?
+        .state;
+    if organisation.deleted {
+        return Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM grund_organisations \
+             WHERE organisation_id = $1 AND deletion_request_id = $2 AND deleted_at IS NOT NULL)",
+        )
+        .bind(organisation_id)
+        .bind(request_id)
+        .fetch_one(&state.pool)
+        .await?);
+    }
+    if organisation.pending_deletion.map(|p| p.request_id) != Some(request_id) {
+        return Ok(false);
+    }
     if request.allowed {
         for extension in state.extensions.iter() {
             anyhow::ensure!(
@@ -269,6 +308,7 @@ async fn conclude_deletion(state: &State, request: &ConcludeDeletion) -> anyhow:
             );
         }
     }
+    let now = Utc::now();
     let mut work = Work::begin(&state.events, request_id, "organisation-deletion").await?;
     let deleted = if request.allowed {
         let events = work
@@ -302,7 +342,7 @@ async fn conclude_deletion(state: &State, request: &ConcludeDeletion) -> anyhow:
             OrganisationCommand::CancelDeletion {
                 request_id,
                 actor: None,
-                reason: request.reason.clone(),
+                reason: request.reason,
                 at: now,
             },
         )
@@ -336,16 +376,13 @@ impl DeletionWorker {
         }
     }
 
-    fn worker(&self) -> SagaWorker<OrganisationDeletion> {
-        let state = &self.state;
-        let publisher = DeletionPublisher {
-            state: state.clone(),
-            deliver: Arc::new(runner(state.events.clone())),
-        };
-        SagaWorker::new(runner(state.events.clone()).with_publisher(publisher))
-            .poll_interval(Duration::from_secs(1))
-            .drain_interval(Duration::from_millis(250))
-            .outbox_retry_delay(RETRY_DELAY)
+    async fn worker(&self) -> anyhow::Result<SagaWorker<OrganisationDeletion>> {
+        let runner = self.state.deletions.runner().await?;
+        let database = self.state.events.database().await?;
+        let worker = SagaWorker::new(runner.clone(), database, database, database)?;
+        Ok(worker.with_publisher(DeletionPublisher {
+            state: self.state.clone(),
+        }))
     }
 }
 
@@ -355,10 +392,9 @@ impl Component for DeletionWorker {
     }
 
     async fn run(&self, cancellation: CancellationToken) -> Result<(), MadError> {
-        crate::restart::until_cancelled("sagas", cancellation.clone(), || {
-            let worker = self.worker();
-            let cancellation = cancellation.clone();
-            async move { worker.run(cancellation).await.map_err(anyhow::Error::from) }
+        crate::restart::until_cancelled("sagas", cancellation.clone(), || async {
+            self.worker().await?.run(cancellation.cancelled()).await?;
+            Ok(())
         })
         .await
         .map_err(MadError::Inner)

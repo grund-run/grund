@@ -136,7 +136,7 @@ async fn state(pool: sqlx::PgPool, provider: Option<Arc<Provider>>) -> State {
     config.license_key = None;
     config.license_key_file = None;
     let secret = Arc::new(crate::secrets::SecretKey::generate());
-    let events = mire::EventStore::new(pool.clone());
+    let events = grund_store::eventing::Log::new(pool.clone());
     let certificates =
         crate::certificates::Certificates::new(&config, pool.clone(), secret.clone());
     let hearing = Arc::new(crate::hearing::Hearing::new(Utc::now()));
@@ -506,7 +506,7 @@ async fn abandoned_acquisition_release_is_retried_after_restarting_the_monitor(p
     assert!(monitor(&state).await.is_err());
     let pending = rollout(&state).await.pending_provider_release.unwrap();
     let mut restarted = state.clone();
-    restarted.events = mire::EventStore::new(state.pool.clone());
+    restarted.events = grund_store::eventing::Log::new(state.pool.clone());
     provider.release_unavailable.store(false, Ordering::SeqCst);
     provider.release_pending.store(true, Ordering::SeqCst);
     monitor(&restarted).await.unwrap();
@@ -625,7 +625,7 @@ async fn uncertain_authorized_updates_retain_the_fence_and_rollback_release_surv
         Some(&reservation)
     );
     let mut restarted = state.clone();
-    restarted.events = mire::EventStore::new(state.pool.clone());
+    restarted.events = grund_store::eventing::Log::new(state.pool.clone());
     provider.release_unavailable.store(false, Ordering::SeqCst);
     monitor(&restarted).await.unwrap();
     assert!(rollout(&restarted).await.pending_provider_release.is_none());
@@ -711,7 +711,7 @@ async fn clearing_an_unacknowledged_prepare_fences_its_delayed_arrival_after_res
         .await
         .unwrap();
     let mut restarted = state.clone();
-    restarted.events = mire::EventStore::new(state.pool.clone());
+    restarted.events = grund_store::eventing::Log::new(state.pool.clone());
     assert!(
         restarted
             .entry()
@@ -735,18 +735,19 @@ async fn clearing_an_unacknowledged_prepare_fences_its_delayed_arrival_after_res
 }
 
 async fn record_update_events(state: &State, events: Vec<grund_domain::agent_updates::Event>) {
-    let mut root = state
-        .events
-        .load::<AgentUpdates>(&grund_domain::agent_updates::rollout_id().to_string())
-        .await
-        .unwrap()
-        .unwrap();
-    let base = root.version;
-    root.record_many(events.clone());
+    let id = grund_domain::agent_updates::rollout_id().to_string();
     let mut work = Work::begin(&state.events, Uuid::now_v7(), "test")
         .await
         .unwrap();
-    work.scope().save(&mut root).await.unwrap();
+    let base = work
+        .scope()
+        .load::<AgentUpdates>(&id)
+        .await
+        .unwrap()
+        .version;
+    work.scope()
+        .stage::<AgentUpdates>(&id, base, &events, mire::EventMetadata::new())
+        .unwrap();
     for (offset, event) in events.iter().enumerate() {
         grund_store::agent_updates::apply_agent_updates(
             base + offset as i64 + 1,

@@ -417,10 +417,8 @@ fn public_replica_machine_id(
     if pool == Some("organisation") {
         return machine_id.to_string();
     }
-    leases
-        .iter()
-        .find(|(_, leased_machine, since)| *leased_machine == machine_id && *since <= placed_at)
-        .map(|(public_id, _, _)| public_id.to_string())
+    crate::extension::leased_machine_id(machine_id, placed_at, leases)
+        .map(|id| id.to_string())
         .unwrap_or_default()
 }
 
@@ -655,16 +653,10 @@ impl AppApi {
         &self,
         organisation_id: uuid::Uuid,
     ) -> Result<Vec<(uuid::Uuid, uuid::Uuid, DateTime<Utc>)>, ConnectError> {
-        let mut aliases = Vec::new();
-        for extension in self.state.extensions.iter() {
-            aliases.extend(
-                extension
-                    .vm_aliases(&self.state, organisation_id)
-                    .await
-                    .map_err(|error| failed(AppsError::Internal(error)))?,
-            );
-        }
-        Ok(aliases)
+        self.state
+            .machine_aliases(organisation_id)
+            .await
+            .map_err(|error| failed(AppsError::Internal(error)))
     }
 
     async fn customer_app(

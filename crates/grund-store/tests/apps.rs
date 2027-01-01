@@ -1,17 +1,17 @@
 use chrono::{Duration, Utc};
 use grund_config::app::spec::{AppName, AppSettings, AppSpec, StopSpec};
 use grund_domain::app::{AppCommand, AppEvent, ExternalRelease, PlaceReason, ReleaseSource};
+use grund_store::eventing::Log;
 use grund_store::{
     apps::{self, Report},
     work::Work,
 };
-use mire::EventStore;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-async fn store(pool: &PgPool) -> EventStore {
+async fn store(pool: &PgPool) -> Log {
     grund_store::migrate(pool).await.unwrap();
-    EventStore::new(pool.clone())
+    Log::new(pool.clone())
 }
 
 fn spec() -> AppSpec {
@@ -29,7 +29,7 @@ fn spec() -> AppSpec {
     }
 }
 
-async fn create(events: &EventStore, organisation_id: Uuid, name: &str) -> Uuid {
+async fn create(events: &Log, organisation_id: Uuid, name: &str) -> Uuid {
     let app_id = Uuid::now_v7();
     let mut work = Work::begin(events, Uuid::now_v7(), "test").await.unwrap();
     work.app(
@@ -48,7 +48,7 @@ async fn create(events: &EventStore, organisation_id: Uuid, name: &str) -> Uuid 
     app_id
 }
 
-async fn release(events: &EventStore, app_id: Uuid) -> u32 {
+async fn release(events: &Log, app_id: Uuid) -> u32 {
     let mut work = Work::begin(events, Uuid::now_v7(), "test").await.unwrap();
     let made = work
         .app(
@@ -81,7 +81,7 @@ async fn release(events: &EventStore, app_id: Uuid) -> u32 {
 }
 
 async fn decide(
-    events: &EventStore,
+    events: &Log,
     app_id: Uuid,
     decide: impl Fn(&grund_domain::app::App) -> Vec<AppEvent>,
 ) {
@@ -159,7 +159,7 @@ async fn a_release_is_rolling_out_then_live_and_the_one_before_is_replaced(pool:
 
     let mut connection = pool.acquire().await.unwrap();
     let stream: Vec<(i64, serde_json::Value)> = sqlx::query_as(
-        "SELECT stream_version, data FROM es_events WHERE stream_id = $1 ORDER BY stream_version",
+        "SELECT version, data FROM mire_events WHERE stream_id = $1 ORDER BY version",
     )
     .bind(format!("grund-app-{app_id}"))
     .fetch_all(&mut *connection)
@@ -247,7 +247,7 @@ async fn external_release_identity_and_owner_rebuild_from_app_events(pool: PgPoo
         .unwrap();
     let mut connection = pool.acquire().await.unwrap();
     let stream: Vec<(i64, serde_json::Value)> = sqlx::query_as(
-        "SELECT stream_version, data FROM es_events WHERE stream_id = $1 ORDER BY stream_version",
+        "SELECT version, data FROM mire_events WHERE stream_id = $1 ORDER BY version",
     )
     .bind(format!("grund-app-{app_id}"))
     .fetch_all(&mut *connection)
@@ -603,7 +603,7 @@ async fn early_purge_queues_machine_erasure_and_waits_for_acknowledgement(pool: 
     assert_eq!(row.status, "deleting");
     assert_eq!(row.purge_after, None);
     let audit: serde_json::Value = sqlx::query_scalar(
-        "SELECT data FROM es_events WHERE stream_id = $1 AND data->>'type' = 'purge_requested'",
+        "SELECT data FROM mire_events WHERE stream_id = $1 AND data->>'type' = 'purge_requested'",
     )
     .bind(format!("grund-volume-{volume}"))
     .fetch_one(&pool)

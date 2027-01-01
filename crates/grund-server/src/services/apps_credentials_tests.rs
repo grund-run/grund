@@ -26,7 +26,7 @@ async fn state(pool: sqlx::PgPool, registry: &registry::FakeRegistry) -> anyhow:
     config.license_key = None;
     config.license_key_file = None;
     let secret = Arc::new(crate::secrets::SecretKey::generate());
-    let events = mire::EventStore::new(pool.clone());
+    let events = grund_store::eventing::Log::new(pool.clone());
     let certificates =
         crate::certificates::Certificates::new(&config, pool.clone(), secret.clone());
     let hearing = Arc::new(crate::hearing::Hearing::new(Utc::now()));

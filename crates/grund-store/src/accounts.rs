@@ -110,12 +110,18 @@ pub async fn insert_email(
     email: &str,
     normalized: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("INSERT INTO grund_account_emails (account_id, email, email_normalized) VALUES ($1, $2, $3)")
-        .bind(account_id)
-        .bind(email)
-        .bind(normalized)
-        .execute(connection)
-        .await?;
+    // A later invitation or a switch to open registration can supersede an
+    // undecided request. Keep actual approvals, but don't leave stale reviews.
+    sqlx::query(
+        "WITH superseded AS (DELETE FROM grund_signup_requests \
+           WHERE email_normalized = $3 AND accepted_at IS NULL) \
+         INSERT INTO grund_account_emails (account_id, email, email_normalized) VALUES ($1, $2, $3)",
+    )
+    .bind(account_id)
+    .bind(email)
+    .bind(normalized)
+    .execute(connection)
+    .await?;
     Ok(())
 }
 

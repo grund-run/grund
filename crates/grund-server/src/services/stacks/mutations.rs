@@ -137,7 +137,8 @@ impl Stacks {
                 .replay(&mut connection, org, "deploy", request_key, &digest)
                 .await?
             {
-                return Ok(response);
+                drop(connection);
+                return self.public_receipt(org, response).await;
             }
         }
         let (definition, mut revision, mut changed, before) = self
@@ -150,7 +151,8 @@ impl Stacks {
             .replay(work.sql(), org, "deploy", request_key, &digest)
             .await?
         {
-            return Ok(response);
+            drop(work);
+            return self.public_receipt(org, response).await;
         }
         let current = store::by_name(&mut **work.sql(), org, &definition.name).await?;
         match &current {
@@ -732,7 +734,7 @@ impl Stacks {
             .await?;
         work.commit().await?;
         self.state.wakes.apps_changed();
-        Ok(response)
+        self.public_receipt(org, response).await
     }
 
     async fn output(
@@ -963,7 +965,8 @@ impl Stacks {
             .replay(work.sql(), org, method, request_key, &digest)
             .await?
         {
-            return Ok(response);
+            drop(work);
+            return self.public_receipt(org, response).await;
         }
         let row = store::by_name(&mut **work.sql(), org, name)
             .await?
@@ -1145,7 +1148,7 @@ impl Stacks {
         work.commit().await?;
         self.state.wakes.apps_changed();
         self.state.wakes.documents_changed();
-        Ok(response)
+        self.public_receipt(org, response).await
     }
 }
 
@@ -2172,7 +2175,7 @@ mod tests {
         config.license_key = None;
         config.license_key_file = None;
         let secret = Arc::new(crate::secrets::SecretKey::generate());
-        let events = mire::EventStore::new(pool.clone());
+        let events = grund_store::eventing::Log::new(pool.clone());
         let certificates =
             crate::certificates::Certificates::new(&config, pool.clone(), secret.clone());
         let hearing = Arc::new(crate::hearing::Hearing::new(Utc::now()));
@@ -2203,6 +2206,224 @@ mod tests {
             wakes: crate::wakes::Wakes::default(),
             hearing,
         })
+    }
+
+    struct Rentals {
+        org: Uuid,
+        history: Vec<crate::extension::VmAlias>,
+    }
+
+    impl crate::extension::Extension for Rentals {
+        fn name(&self) -> &'static str {
+            "rentals"
+        }
+
+        fn routes(&self) -> axum::Router<State> {
+            axum::Router::new()
+        }
+
+        fn vm_aliases<'a>(
+            &'a self,
+            _state: &'a State,
+            org: Uuid,
+        ) -> std::pin::Pin<
+            Box<dyn Future<Output = anyhow::Result<Vec<crate::extension::VmAlias>>> + Send + 'a>,
+        > {
+            Box::pin(async move {
+                assert_eq!(org, self.org);
+                Ok(self.history.clone())
+            })
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn stack_machine_identity_follows_the_original_pin_through_updates_and_replays(
+        pool: sqlx::PgPool,
+    ) -> anyhow::Result<()> {
+        let registry =
+            crate::services::apps::credential_tests::registry::FakeRegistry::start().await?;
+        registry.publish("broker", "1");
+        let image = registry.image("broker", "1");
+        let yaml = format!(
+            "stack:\n  name: shop\n  services:\n    broker:\n      image: {image}\n      resources: {{memory: 192 MiB, cpu: 0.25}}\n"
+        );
+        let mut state = state_with(pool, vec![registry.host.clone()]).await?;
+        let org = Uuid::now_v7();
+        let machine = Uuid::now_v7();
+        let rental = Uuid::now_v7();
+        let since = Utc::now() - Duration::minutes(1);
+        sqlx::query("INSERT INTO grund_organisations(organisation_id,slug,kind,created_at,stream_version) VALUES($1,'shop','personal',$2,1)")
+            .bind(org).bind(since).execute(&state.pool).await?;
+        sqlx::query("INSERT INTO grund_machines(machine_id,pool,name,state,public_key,pool_organisation_id,pool_name,lease_id,minted_by,registered_at,key_registered_at,stream_version) VALUES($1,'management','physical','leased',repeat('a',64),$2,'hosted',$3,'hosted:test',$4,$4,1)")
+            .bind(machine).bind(org).bind(Uuid::now_v7()).bind(since).execute(&state.pool).await?;
+        sqlx::query("INSERT INTO grund_machine_presence(machine_id,last_seen_at,capabilities) VALUES($1,clock_timestamp(),$2)")
+            .bind(machine).bind(Json(serde_json::json!({
+                "apps": true, "stack_services": true, "resources_allocatable": true,
+                "arch": "x86_64", "memory_mib": 4096, "cpu_millis": 2000
+            }))).execute(&state.pool).await?;
+        let rentals = |history| {
+            Arc::new(vec![
+                Arc::new(Rentals { org, history }) as Arc<dyn crate::extension::Extension>
+            ])
+        };
+        state.extensions = rentals(vec![(rental, machine, since)]);
+        let stacks = state.stacks();
+        let preview = stacks.preview(org, &yaml, None, None, None).await?;
+        assert_eq!(preview.selected_machine, Some(rental));
+        let created = stacks
+            .deploy(
+                Uuid::nil(),
+                org,
+                &yaml,
+                None,
+                None,
+                None,
+                "create",
+                vec![],
+                vec![],
+                None,
+            )
+            .await?;
+        assert_eq!(created.machine_id, None);
+        let mut work = Work::begin(&state.events, Uuid::now_v7(), "test").await?;
+        let operation = work.load_stack(created.id).await?.operation.unwrap();
+        work.stack(
+            created.id,
+            Command::Advance {
+                operation: operation.clone(),
+                status: Status::Deploying,
+                machine_id: Some(machine),
+                failure: None,
+            },
+        )
+        .await?;
+        work.stack(
+            created.id,
+            Command::Complete {
+                operation_id: operation.id,
+                applied_revision: 1,
+                status: Status::Ready,
+                purge_after: None,
+                failure: None,
+            },
+        )
+        .await?;
+        work.commit().await?;
+
+        let later: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+            .fetch_one(&state.pool)
+            .await?;
+        let replacement = (Uuid::now_v7(), machine, later);
+        state.extensions = rentals(vec![
+            (Uuid::now_v7(), machine, since - Duration::minutes(1)),
+            replacement,
+            (rental, machine, since),
+        ]);
+        let stacks = state.stacks();
+        let current = stacks.get(org, "shop", None).await?;
+        assert_eq!(current.machine_id, Some(rental));
+        let update = yaml.replace("192 MiB", "256 MiB");
+        let plan = stacks.preview(org, &update, None, None, None).await?;
+        assert_eq!(plan.selected_machine, Some(rental));
+        let deploy = || {
+            stacks.deploy(
+                Uuid::nil(),
+                org,
+                &update,
+                None,
+                None,
+                Some(current.version),
+                "update",
+                vec![],
+                vec![],
+                None,
+            )
+        };
+        let changed = deploy().await?;
+        assert_eq!(changed.machine_id, Some(rental));
+        let mut work = Work::begin(&state.events, Uuid::now_v7(), "test").await?;
+        let internal = work.load_stack(created.id).await?;
+        assert_eq!(internal.machine_id, Some(machine));
+        work.stack(
+            created.id,
+            Command::Advance {
+                operation: internal.operation.unwrap(),
+                status: Status::Deploying,
+                machine_id: Some(machine),
+                failure: None,
+            },
+        )
+        .await?;
+        work.commit().await?;
+        sqlx::query(
+            "UPDATE grund_machines SET pool_organisation_id=$2, lease_id=$3 WHERE machine_id=$1",
+        )
+        .bind(machine)
+        .bind(Uuid::now_v7())
+        .bind(Uuid::now_v7())
+        .execute(&state.pool)
+        .await?;
+        assert_eq!(
+            stacks.list(org, 5, None, None).await?[0].machine_id,
+            Some(rental)
+        );
+        assert_eq!(deploy().await?.machine_id, Some(rental));
+
+        state.extensions = rentals(vec![replacement]);
+        let hidden = state.stacks().get(org, "shop", None).await?;
+        assert_eq!(hidden.machine_id, None);
+        let replay = state
+            .stacks()
+            .deploy(
+                Uuid::nil(),
+                org,
+                &update,
+                None,
+                None,
+                Some(current.version),
+                "update",
+                vec![],
+                vec![],
+                None,
+            )
+            .await?;
+        assert_eq!(replay.machine_id, None);
+        Ok(())
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn stack_machine_identity_only_exposes_an_owned_machine_to_its_home_organisation(
+        pool: sqlx::PgPool,
+    ) -> anyhow::Result<()> {
+        let state = state(pool).await?;
+        let bundle = bundle(&state, true).await?;
+        let mut work = Work::begin(&state.events, Uuid::now_v7(), "test").await?;
+        work.stack(
+            bundle.id,
+            Command::Advance {
+                operation: bundle.former,
+                status: Status::Deploying,
+                machine_id: Some(bundle.machine),
+                failure: None,
+            },
+        )
+        .await?;
+        work.commit().await?;
+        let stacks = state.stacks();
+        assert_eq!(
+            stacks.get(bundle.org, "ordered", None).await?.machine_id,
+            Some(bundle.machine)
+        );
+        sqlx::query("UPDATE grund_machines SET home_organisation_id=$2 WHERE machine_id=$1")
+            .bind(bundle.machine)
+            .bind(Uuid::now_v7())
+            .execute(&state.pool)
+            .await?;
+        assert_eq!(
+            stacks.get(bundle.org, "ordered", None).await?.machine_id,
+            None
+        );
+        Ok(())
     }
 
     #[sqlx::test(migrations = false)]
@@ -3357,7 +3578,7 @@ mod tests {
              'requests',(SELECT jsonb_agg(to_jsonb(r) ORDER BY request_key) FROM grund_stack_requests r), \
              'members',(SELECT jsonb_agg(to_jsonb(m) ORDER BY stack_id,service) FROM grund_stack_members m), \
              'receipts',(SELECT jsonb_agg(to_jsonb(r) ORDER BY stack_id,operation_id,replica_id) FROM grund_stack_receipts r), \
-             'events',(SELECT count(*) FROM es_events))"
+             'events',(SELECT count(*) FROM mire_events))"
         ).fetch_one(&state.pool).await?.0)
     }
 

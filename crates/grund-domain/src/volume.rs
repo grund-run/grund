@@ -280,7 +280,7 @@ impl mire::Aggregate for Volume {
 
 impl mire::Snapshot for Volume {
     const SNAPSHOT_VERSION: i32 = 4;
-    const SNAPSHOT_FREQUENCY: i64 = 100;
+    const SNAPSHOT_FREQUENCY: u64 = 100;
 }
 
 #[derive(Debug, Clone)]
@@ -429,6 +429,8 @@ pub enum VolumeError {
 }
 
 impl mire::Command for VolumeCommand {
+    const KIND: &'static str = "grund-volume.command";
+
     type Aggregate = Volume;
     type Error = VolumeError;
     type Events = Vec<VolumeEvent>;

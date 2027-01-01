@@ -63,6 +63,10 @@ impl FieldErrors {
 /// How a sign-up ended.
 #[derive(Debug)]
 pub enum SignupOutcome {
+    /// Only the email is awaiting review. No registration has taken place.
+    Requested,
+    /// Show the registration form for this eligible address.
+    Continue,
     /// A link was sent to this address, or (when it already has an account)
     /// a note saying so. The two are answered identically.
     Sent {
