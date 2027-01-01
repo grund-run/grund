@@ -4678,6 +4678,7 @@ pub async fn delete(
             membership.organisation_id,
             &name,
             form.confirm_volume_count,
+            false,
         )
         .await
     {

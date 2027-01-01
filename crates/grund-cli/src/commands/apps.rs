@@ -22,6 +22,8 @@ use crate::{
 
 use super::app_telemetry::{LogsArgs, MetricsArgs};
 
+mod delete;
+
 const SERVICE: &str = "grund.app.v1.AppService";
 
 /// `grund app`.
@@ -132,6 +134,11 @@ pub enum AppsAction {
         yes: bool,
         #[arg(long, help = "Show the request instead of sending it")]
         dry_run: bool,
+        #[arg(
+            long,
+            help = "Delete every volume too; otherwise retained volumes are released and kept"
+        )]
+        delete_volumes: bool,
     },
     #[command(about = "An app's secrets: list their names and versions, set one from stdin")]
     Secret {
@@ -662,57 +669,15 @@ pub async fn run(ctx: &Ctx, action: AppsAction) -> CliResult<Output> {
             app,
             yes,
             dry_run: preview,
+            delete_volumes,
         } => {
-            let listed = api
-                .call(
-                    "grund.volume.v1.VolumeService/ListVolumes",
-                    json!({"organisation": org, "app": app}),
-                )
-                .await?;
-            let volumes = listed["volumes"]
-                .as_array()
-                .map(Vec::as_slice)
-                .unwrap_or(&[]);
-            let managed: Vec<&Value> = volumes
-                .iter()
-                .filter(|v| v["source"].as_str().is_none_or(str::is_empty))
-                .collect();
-            let known = managed.iter().try_fold(0u64, |total, volume| {
-                volume["measuredBytes"]
-                    .as_str()
-                    .and_then(|n| n.parse::<u64>().ok())
-                    .or_else(|| volume["measuredBytes"].as_u64())
-                    .and_then(|bytes| total.checked_add(bytes))
-            });
-            let bytes = known.map_or_else(
-                || "size unknown".to_string(),
-                |bytes| format!("{:.2} GiB measured", bytes as f64 / 1_073_741_824.0),
-            );
-            let mut request = json!({"organisation": org, "name": app});
-            if !volumes.is_empty() {
-                request["confirmVolumeCount"] = json!(volumes.len());
-            }
-            if preview {
-                return Ok(dry_run(
-                    &[(format!("{SERVICE}/DeleteApp"), request)],
-                    vec![],
-                ));
-            }
-            let host_paths = volumes.len() - managed.len();
-            ctx.confirm(
+            let d = delete::Delete {
+                app,
                 yes,
-                &format!(
-                    "Delete app {app}: stops it now; {} volumes, {bytes} will be erased after the configured window (seven days by default); {host_paths} existing host paths remain on their owners' disks",
-                    volumes.len()
-                ),
-            )?;
-            let answer = api.call(&format!("{SERVICE}/DeleteApp"), request).await?;
-            Ok(done(format!(
-                "Deletion scheduled for {app}; restore before {}.",
-                answer["purgeAfter"]
-                    .as_str()
-                    .unwrap_or("the configured deadline")
-            )))
+                preview,
+                delete_volumes,
+            };
+            delete::delete(ctx, &api, &org, d).await
         }
         AppsAction::Secret { action } => match action {
             SecretsAction::List { app } => {

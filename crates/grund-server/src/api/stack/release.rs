@@ -6,8 +6,10 @@ use super::{
 use crate::{
     api::Principal,
     services::{
+        release_scope,
         stack_release::{self, Release, ReleaseError, ReleaseOwner},
         stacks::InputSecret,
+        tokens::TokenCaller,
     },
     state::State,
 };
@@ -108,6 +110,7 @@ pub(super) async fn deploy(
         refresh: optional(&input.refresh_template),
         secrets: secrets.collect(),
         confirmed_removals: input.confirmed_removals,
+        release_token: release_scope::is_release(ctx.extensions().get::<TokenCaller>()),
     };
     let view = stack_release::release(&api.state, release)
         .await

@@ -604,6 +604,10 @@ message DeleteAppRequest {
   // Required only when this app owns volumes: the current volume count shown
   // in the deletion confirmation. Missing or stale counts are refused.
   optional uint32 confirm_volume_count = 3;
+  // Delete every volume the app claims too, recoverable for the volume
+  // delete window. Otherwise each volume follows its reclaim policy, and
+  // retained ones are released.
+  bool delete_volumes = 4;
 }
 
 message DeleteAppResponse { google.protobuf.Timestamp purge_after = 1; }

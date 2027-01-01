@@ -17,6 +17,7 @@ use crate::{
     api::{Principal, principal},
     services::{
         OrganisationsState, release_scope,
+        stack_release::claims,
         stacks::{Error, InputSecret, Preview, ServiceView, StackView, StacksState, VolumeView},
         tokens::{TokenCaller, TokenScope},
     },
@@ -312,6 +313,17 @@ impl StackService for StackApi {
         let org = self.member(&caller, &input.organisation, true).await?;
         let allowed_apps = deploy_scope(&ctx, &input)?;
         mutation(input.expected_version, &input.idempotency_key, true)?;
+        if release_scope::is_release(ctx.extensions().get::<TokenCaller>()) {
+            let claimant = claims::Claimant {
+                org,
+                yaml: &input.yaml,
+                service: optional(&input.service),
+                refresh: optional(&input.refresh_template),
+                owner: None,
+            };
+            let admitted = claims::admit(&self.state, &claimant).await;
+            admitted.map_err(release::refused)?;
+        }
         let view = self
             .state
             .stacks()

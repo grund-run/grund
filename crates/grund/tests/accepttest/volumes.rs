@@ -142,7 +142,7 @@ async fn an_admin_cannot_restore_an_owners_backup_into_their_machine() -> anyhow
         &when,
         &then,
         "DeleteApp",
-        json!({"organisation": org, "name": "safebox", "confirmVolumeCount": 1}),
+        json!({"organisation": org, "name": "safebox", "confirmVolumeCount": 1, "deleteVolumes": true}),
     )
     .await?;
     then.status(200)?;
@@ -450,7 +450,7 @@ async fn an_app_owned_directory_survives_restore_then_early_purge_waits_for_phys
         &when,
         &then,
         "DeleteApp",
-        json!({"organisation": org, "name": "storage", "confirmVolumeCount": 1}),
+        json!({"organisation": org, "name": "storage", "confirmVolumeCount": 1, "deleteVolumes": true}),
     )
     .await?;
     then.status(200)?;
@@ -495,7 +495,7 @@ async fn an_app_owned_directory_survives_restore_then_early_purge_waits_for_phys
         &when,
         &then,
         "DeleteApp",
-        json!({"organisation": org, "name": "storage", "confirmVolumeCount": 1}),
+        json!({"organisation": org, "name": "storage", "confirmVolumeCount": 1, "deleteVolumes": true}),
     )
     .await?;
     then.status(200)?;

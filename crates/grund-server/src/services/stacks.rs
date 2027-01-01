@@ -1,6 +1,7 @@
 //! Whole-bundle admission and durable, ordered app coordination.
 
 mod capacity;
+pub mod declared;
 pub mod hosts;
 mod mutations;
 pub mod orphans;

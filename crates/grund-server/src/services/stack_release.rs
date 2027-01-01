@@ -5,6 +5,7 @@
 //! adopted. Dashboard edits stay allowed and the next release overwrites them.
 
 mod apply;
+pub mod claims;
 pub mod managed;
 pub mod owner;
 pub mod placement;
@@ -56,6 +57,8 @@ pub struct Release<'a> {
     pub refresh: Option<&'a str>,
     pub secrets: Vec<InputSecret>,
     pub confirmed_removals: Vec<String>,
+    /// A release token deploys: it may not claim another owner's volumes.
+    pub release_token: bool,
 }
 
 impl Release<'_> {
@@ -99,6 +102,16 @@ pub async fn release(state: &State, release: Release<'_>) -> Result<StackView, R
     let name = stack::parse(release.yaml).map_err(Error::from)?.name;
     if let Some(view) = apply::replay(state, &release, &key).await? {
         return Ok(view);
+    }
+    if release.release_token {
+        let claimant = claims::Claimant {
+            org: release.org,
+            yaml: release.yaml,
+            service: release.service,
+            refresh: release.refresh,
+            owner: Some(release.owner),
+        };
+        claims::admit(state, &claimant).await?;
     }
     let (view, adopted) = match state.stacks().get(release.org, &name, None).await {
         Ok(current) => apply::update(state, &release, &key, current).await?,

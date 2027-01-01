@@ -532,7 +532,7 @@ impl Stacks {
                     &service.release.spec.volumes,
                 )
                 .await
-                .map_err(anyhow::Error::from)?;
+                .map_err(|error| declared::volume_refusal(name, error))?;
         }
         for name in order(&revision)? {
             let service_definition = &definition.services[&name];

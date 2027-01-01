@@ -1282,6 +1282,7 @@ impl AppService for AppApi {
                 membership.organisation_id,
                 request.name,
                 request.confirm_volume_count,
+                request.delete_volumes,
             )
             .await
             .map_err(failed)?;

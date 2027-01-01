@@ -400,7 +400,7 @@ impl Stacks {
                     &service.release.spec.volumes,
                 )
                 .await
-                .map_err(anyhow::Error::from)?;
+                .map_err(|error| declared::volume_refusal(&name, error))?;
             let resume = op.compensating
                 && app.current_release == Some(service.release.number)
                 && app.release(service.release.number).is_some_and(|release| {

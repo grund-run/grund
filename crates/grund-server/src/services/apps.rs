@@ -2249,6 +2249,7 @@ impl Apps {
         organisation_id: Uuid,
         name: &str,
         confirm_volume_count: Option<u32>,
+        delete_volumes: bool,
     ) -> Result<DateTime<Utc>, AppsError> {
         let row = self.live(organisation_id, name).await?;
         let mut work = Work::begin(&self.state.events, Uuid::now_v7(), &actor.to_string()).await?;
@@ -2292,7 +2293,7 @@ impl Apps {
                 crate::services::volumes::Ending {
                     reason: grund_domain::volume::Unclaim::AppDeleted,
                     purge_after,
-                    delete_all: true,
+                    delete_all: delete_volumes,
                 },
             )
             .await?;
