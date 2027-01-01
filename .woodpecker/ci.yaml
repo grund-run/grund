@@ -70,7 +70,7 @@ services:
       # 4 s to get a connection, 1-5 s per migration statement, three
       # servers never ready). Nothing here tests PostgreSQL's own crash
       # durability; restart tests restart grund, not the database.
-      POSTGRES_INITDB_ARGS: "-c wal_level=logical -c max_prepared_transactions=128 -c max_replication_slots=128 -c max_wal_senders=64 -c max_connections=400 -c fsync=off -c synchronous_commit=off -c full_page_writes=off"
+      POSTGRES_INITDB_ARGS: "-c wal_level=logical -c max_prepared_transactions=128 -c max_replication_slots=128 -c max_wal_senders=64 -c max_connections=1200 -c fsync=off -c synchronous_commit=off -c full_page_writes=off"
   nats:
     image: nats:2.15-alpine
   mailpit:
