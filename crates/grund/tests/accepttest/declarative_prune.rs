@@ -92,7 +92,7 @@ async fn a_release_prunes_only_its_own_stacks_missing_from_the_inventory() -> an
     );
 
     let ordered = stack(&f, "ordered").await?;
-    let delete = json!({"organisation":f.org,"name":"ordered","expectedVersion":ordered["version"],"idempotencyKey":"manual-delete"});
+    let delete = json!({"organisation":f.org,"name":"ordered","expectedVersion":ordered["version"],"idempotencyKey":"manual-delete","deleteVolumes":true});
     call(&f.when, &f.then, "DeleteStack", delete).await?;
     f.then.status(200)?;
     let manual = deleted(&f, "ordered").await?;
@@ -101,7 +101,7 @@ async fn a_release_prunes_only_its_own_stacks_missing_from_the_inventory() -> an
         window["status"] == "pending_deletion"
             && !window["purgeAfter"].is_null()
             && window["orphaned"] != true,
-        "a manual delete keeps the delete window: {manual}"
+        "a manual delete of its volumes keeps the delete window: {manual}"
     );
     Ok(())
 }

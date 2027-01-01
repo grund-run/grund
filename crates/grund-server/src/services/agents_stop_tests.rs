@@ -125,6 +125,7 @@ async fn hosted_replica(state: &State, mount: &str) -> anyhow::Result<HostedRepl
         failure: None,
         releases: BTreeMap::new(),
         halting: false,
+        delete_volumes: false,
     };
     work.stack(
         stack_id,

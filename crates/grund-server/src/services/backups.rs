@@ -1030,6 +1030,7 @@ mod tests {
             failure: None,
             releases: BTreeMap::new(),
             halting: false,
+            delete_volumes: false,
         }
     }
 

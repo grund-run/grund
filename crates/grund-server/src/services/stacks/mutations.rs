@@ -21,6 +21,18 @@ impl Stacks {
         Ok(writer.0.sign().as_ref().to_vec())
     }
 
+    fn operation_digest(
+        &self,
+        request: (&str, Kind, Option<&str>, Option<u32>, Option<i64>),
+        delete_volumes: bool,
+    ) -> Result<Vec<u8>, Error> {
+        if !delete_volumes {
+            return self.fingerprint(&request);
+        }
+        let (name, kind, selected, target, expected) = request;
+        self.fingerprint(&(name, kind, selected, target, expected, true))
+    }
+
     async fn replay(
         &self,
         connection: &mut PgConnection,
@@ -873,10 +885,11 @@ impl Stacks {
             service,
             None,
             expected,
-            request_key,
+            (request_key, false),
         )
         .await
     }
+    #[allow(clippy::too_many_arguments)]
     pub async fn delete(
         &self,
         actor: Uuid,
@@ -884,6 +897,7 @@ impl Stacks {
         name: &str,
         expected: Option<i64>,
         request_key: &str,
+        delete_volumes: bool,
     ) -> Result<StackView, Error> {
         self.start(
             actor,
@@ -893,7 +907,7 @@ impl Stacks {
             None,
             None,
             expected,
-            request_key,
+            (request_key, delete_volumes),
         )
         .await
     }
@@ -913,7 +927,7 @@ impl Stacks {
             None,
             None,
             expected,
-            request_key,
+            (request_key, false),
         )
         .await
     }
@@ -934,7 +948,7 @@ impl Stacks {
             None,
             Some(revision),
             expected,
-            request_key,
+            (request_key, false),
         )
         .await
     }
@@ -949,7 +963,7 @@ impl Stacks {
         selected: Option<&str>,
         target: Option<u32>,
         expected: Option<i64>,
-        request_key: &str,
+        (request_key, delete_volumes): (&str, bool),
     ) -> Result<StackView, Error> {
         let method = match kind {
             Kind::Restart => "restart",
@@ -958,7 +972,8 @@ impl Stacks {
             Kind::Rollback => "rollback",
             Kind::Deploy => "deploy",
         };
-        let digest = self.fingerprint(&(name, kind, selected, target, expected))?;
+        let request = (name, kind, selected, target, expected);
+        let digest = self.operation_digest(request, delete_volumes)?;
         let mut work = Work::begin(&self.state.events, Uuid::now_v7(), &actor.to_string()).await?;
         self.lock(&mut work, org).await?;
         if let Some(response) = self
@@ -1090,7 +1105,8 @@ impl Stacks {
                 .map_err(anyhow::Error::from)?;
             self.hosts(&mut work, actor, row.stack_id).await?;
         } else {
-            let op = operation(kind, revision.number, state.applied_revision, ordered, now);
+            let mut op = operation(kind, revision.number, state.applied_revision, ordered, now);
+            op.delete_volumes = delete_volumes;
             let operation_id = op.id;
             work.stack(
                 row.stack_id,
@@ -3306,6 +3322,7 @@ mod tests {
                 "ordered",
                 Some(version),
                 "delete-multi",
+                false,
             )
             .await?;
         for _ in 0..5 {
@@ -4320,13 +4337,21 @@ mod tests {
                     bundle.org,
                     "ordered",
                     Some(version - 1),
-                    "stale"
+                    "stale",
+                    true,
                 )
                 .await,
             Err(Error::Conflict)
         ));
         let response = stacks
-            .delete(Uuid::nil(), bundle.org, "ordered", Some(version), "delete")
+            .delete(
+                Uuid::nil(),
+                bundle.org,
+                "ordered",
+                Some(version),
+                "delete",
+                true,
+            )
             .await?;
         assert_eq!(response.status, "deleting");
         assert_ne!(response.operation, Some(bundle.former.id.to_string()));
@@ -4340,7 +4365,14 @@ mod tests {
         assert_eq!(deletion.order, ["consumer", "producer"]);
         let before_replay = snapshot(&state).await?;
         let replay = stacks
-            .delete(Uuid::nil(), bundle.org, "ordered", Some(version), "delete")
+            .delete(
+                Uuid::nil(),
+                bundle.org,
+                "ordered",
+                Some(version),
+                "delete",
+                true,
+            )
             .await?;
         assert_eq!(
             serde_json::to_value(response)?,
@@ -4410,6 +4442,7 @@ mod tests {
                 "ordered",
                 Some(version),
                 "delete-active",
+                true,
             )
             .await?;
         let deletion = store::get(&state.pool, bundle.org, bundle.id)
@@ -4544,6 +4577,7 @@ mod tests {
                 "ordered",
                 Some(version),
                 "delete-expiring",
+                true,
             )
             .await?;
         stacks.reconcile_one(bundle.org, bundle.id).await?;
@@ -4654,6 +4688,7 @@ mod tests {
                     "ordered",
                     Some(timed_out.stream_version),
                     "delete-retry",
+                    true,
                 )
                 .await?;
             assert_eq!(response.status, "deleting");
@@ -4668,6 +4703,7 @@ mod tests {
                     "ordered",
                     Some(timed_out.stream_version),
                     "delete-retry",
+                    true,
                 )
                 .await?;
             assert_eq!(

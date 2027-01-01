@@ -122,6 +122,9 @@ pub struct Operation {
     pub releases: BTreeMap<String, u32>,
     #[serde(default)]
     pub halting: bool,
+    /// A delete that deletes every member volume, whatever its reclaim policy.
+    #[serde(default)]
+    pub delete_volumes: bool,
 }
 
 /// Stack status does not imply simultaneous process or database changes.
@@ -575,6 +578,7 @@ mod tests {
             failure: None,
             releases: BTreeMap::new(),
             halting: false,
+            delete_volumes: false,
         };
         assert_eq!(
             Command::Operate { operation, at }.handle(&state),
@@ -601,6 +605,7 @@ mod tests {
                     failure: None,
                     releases: BTreeMap::new(),
                     halting: false,
+                    delete_volumes: false,
                 };
                 let mut deletion = former.clone();
                 deletion.id = Uuid::from_u128(2);
@@ -691,6 +696,7 @@ mod tests {
             failure: Some("operation_deadline".into()),
             releases: BTreeMap::new(),
             halting: false,
+            delete_volumes: false,
         };
         let mut retry = expired.clone();
         retry.id = Uuid::from_u128(2);
@@ -746,6 +752,7 @@ mod tests {
             failure: None,
             releases: BTreeMap::new(),
             halting: false,
+            delete_volumes: false,
         };
         let state = Stack {
             exists: true,

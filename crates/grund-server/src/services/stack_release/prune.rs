@@ -90,6 +90,7 @@ async fn delete(state: &State, prune: &Prune<'_>, held: &Held) -> Result<(), Rel
                 &held.name,
                 Some(current.version),
                 &key,
+                false,
             )
             .await;
         let operation = deleted

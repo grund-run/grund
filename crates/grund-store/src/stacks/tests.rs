@@ -64,6 +64,7 @@ async fn fixture(
         failure: None,
         releases: BTreeMap::new(),
         halting: false,
+        delete_volumes: false,
     };
     let events = mire::EventStore::new(pool.clone());
     events.migrate().await?;

@@ -282,7 +282,7 @@ async fn a_stack_restored_after_its_volume_was_purged_runs_on_a_fresh_empty_volu
     let original_root = agent.dir.join("volumes").join(original_id);
     std::fs::write(original_root.join("customer-marker"), b"purged later")?;
 
-    call(&when,&then,"DeleteStack",json!({"organisation":org,"name":"ordered","expectedVersion":first["version"],"idempotencyKey":"delete"})).await?;
+    call(&when,&then,"DeleteStack",json!({"organisation":org,"name":"ordered","expectedVersion":first["version"],"idempotencyKey":"delete","deleteVolumes":true})).await?;
     then.status(200)?;
     let started = Instant::now();
     let deleted = loop {

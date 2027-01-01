@@ -262,6 +262,10 @@ message DeleteStackRequest {
   string name = 2;
   optional int64 expected_version = 3;
   string idempotency_key = 4;
+  // Delete every member volume too, recoverable for the volume delete
+  // window. Otherwise each volume follows its reclaim policy, and retained
+  // ones are released.
+  bool delete_volumes = 5;
 }
 message DeleteStackResponse {
   Stack stack = 1;

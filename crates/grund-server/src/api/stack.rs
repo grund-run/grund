@@ -466,6 +466,7 @@ impl StackService for StackApi {
                 request.name,
                 request.expected_version,
                 request.idempotency_key,
+                request.delete_volumes,
             )
             .await
             .map_err(failed)?;

@@ -282,6 +282,7 @@ fn operation(
         failure: None,
         releases: BTreeMap::new(),
         halting: false,
+        delete_volumes: false,
     }
 }
 fn order(revision: &Revision) -> Result<Vec<String>, Error> {

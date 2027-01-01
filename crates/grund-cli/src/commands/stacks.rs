@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::{
     api::Api,
-    commands::{Noun, dry_run},
+    commands::Noun,
     context::Ctx,
     error::{CliError, CliResult, Code},
     output::{self, Output},
@@ -21,6 +21,7 @@ use crate::{
 use super::app_telemetry::{self, LogOptions, LogsArgs, MetricOptions, MetricsArgs};
 
 mod deploy;
+mod mutate;
 mod prune;
 
 const SERVICE: &str = "grund.stack.v1.StackService";
@@ -113,6 +114,11 @@ pub enum StacksAction {
         stack: String,
         #[arg(long, help = "Do not ask; required without an interactive terminal")]
         yes: bool,
+        #[arg(
+            long,
+            help = "Delete every volume too; otherwise retained volumes are released and kept"
+        )]
+        delete_volumes: bool,
         #[command(flatten)]
         mutation: Mutation,
     },
@@ -482,58 +488,7 @@ pub async fn run(ctx: &Ctx, action: StacksAction) -> CliResult<Output> {
             app_telemetry::metrics(&api, &org, MetricsArgs { app, options }).await
         }
         StacksAction::Deploy(args) => deploy::deploy(ctx, &api, &org, args).await,
-        action => {
-            let (name, options, method, service, revision, yes) = match action {
-                StacksAction::Restart {
-                    stack,
-                    service,
-                    mutation,
-                } => (stack, mutation, "RestartStack", service, None, false),
-                StacksAction::Rollback {
-                    stack,
-                    revision,
-                    mutation,
-                } => (
-                    stack,
-                    mutation,
-                    "RollbackStack",
-                    None,
-                    Some(revision),
-                    false,
-                ),
-                StacksAction::Delete {
-                    stack,
-                    yes,
-                    mutation,
-                } => (stack, mutation, "DeleteStack", None, None, yes),
-                StacksAction::Restore { stack, mutation } => {
-                    (stack, mutation, "RestoreStack", None, None, false)
-                }
-                _ => unreachable!(),
-            };
-            let expected = match options.expected_version {
-                Some(expected) => expected,
-                None => version(&get(&api, &org, &name).await?["stack"]["version"])?,
-            };
-            let mut input = request(&org, &name, expected, &options);
-            if let Some(service) = service {
-                input["service"] = json!(service);
-            }
-            if let Some(revision) = revision {
-                input["revision"] = json!(revision);
-            }
-            if options.dry_run {
-                return Ok(dry_run(&[(rpc(method), input)], vec![]));
-            }
-            if method == "DeleteStack" {
-                ctx.confirm(
-                    yes,
-                    &format!("Delete stack {name} and stop all its services"),
-                )?;
-            }
-            let answer = api.call(&rpc(method), input).await?;
-            finish(ctx, &api, &org, answer, &options, method == "DeleteStack").await
-        }
+        action => mutate::mutate(ctx, &api, &org, action).await,
     }
 }
 
