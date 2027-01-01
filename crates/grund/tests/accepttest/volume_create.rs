@@ -12,7 +12,7 @@ fn create(f: &Forest, name: &str, key: &str) -> Value {
     json!({"organisation": f.org, "volume": name, "machine": "stack-box", "idempotencyKey": key})
 }
 
-async fn holds_volumes(f: &Forest) -> anyhow::Result<String> {
+pub(super) async fn holds_volumes(f: &Forest) -> anyhow::Result<String> {
     let started = std::time::Instant::now();
     loop {
         let body = json!({"organisation": f.org}).to_string();

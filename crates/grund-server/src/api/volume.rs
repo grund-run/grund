@@ -251,6 +251,10 @@ impl VolumeService for VolumeApi {
         request: ServiceRequest<'_, AttachVolumeRequest>,
     ) -> ServiceResult<AttachVolumeResponse> {
         let caller = principal(&ctx)?;
+        if request.app.is_empty() {
+            key(request.idempotency_key)?;
+            return resources::attach(self, &ctx, owned(&*request)?).await;
+        }
         let (org, app) = self
             .app(&caller, request.organisation, request.app, Access::Manage)
             .await?;
@@ -278,6 +282,10 @@ impl VolumeService for VolumeApi {
         request: ServiceRequest<'_, DetachVolumeRequest>,
     ) -> ServiceResult<DetachVolumeResponse> {
         let caller = principal(&ctx)?;
+        if request.app.is_empty() {
+            key(request.idempotency_key)?;
+            return resources::detach(self, &ctx, owned(&*request)?).await;
+        }
         let (org, app) = self
             .app(&caller, request.organisation, request.app, Access::Manage)
             .await?;

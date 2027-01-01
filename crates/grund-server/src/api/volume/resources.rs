@@ -9,9 +9,11 @@ use super::{
     Access, VolumeApi,
     convert::{failed, message},
 };
+mod attachment;
 mod changes;
 mod create;
 
+pub(super) use attachment::{attach, detach};
 pub(super) use changes::{delete, free, restore, set_reclaim};
 pub(super) use create::create;
 

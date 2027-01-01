@@ -124,10 +124,22 @@ message AttachVolumeRequest {
   string volume_id = 3;
   string machine_id = 4;
   int64 expected_version = 5;
+  // With an empty app, attaches the organisation's volume named `volume` to
+  // mount `mount` of service `service` in stack `stack`, at `path` or the
+  // volume's own path, by deploying a new revision of the stack file.
+  string volume = 6;
+  string stack = 7;
+  string service = 8;
+  string mount = 9;
+  string path = 10;
+  string idempotency_key = 11;
 }
-message AttachVolumeResponse { Volume volume = 1; }
-message DetachVolumeRequest { string organisation = 1; string app = 2; string volume_id = 3; int64 expected_version = 4; }
-message DetachVolumeResponse { Volume volume = 1; }
+// With an empty app, the stack operation that releases the edited file.
+message AttachVolumeResponse { Volume volume = 1; string stack_operation = 2; }
+// With an empty app, detaches the organisation's volume named `volume` from
+// the stack service that claims it by deploying a new revision without it.
+message DetachVolumeRequest { string organisation = 1; string app = 2; string volume_id = 3; int64 expected_version = 4; string volume = 5; string idempotency_key = 6; }
+message DetachVolumeResponse { Volume volume = 1; string stack_operation = 2; }
 // With an empty app, the organisation's volume named `volume`, which nothing may claim.
 message DeleteVolumeRequest { string organisation = 1; string app = 2; string volume_id = 3; int64 expected_version = 4; string volume = 5; }
 message DeleteVolumeResponse { Volume volume = 1; }
