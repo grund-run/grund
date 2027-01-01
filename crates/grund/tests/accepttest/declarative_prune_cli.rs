@@ -11,7 +11,7 @@ use crate::accepttest::{
     stacks::token,
 };
 
-async fn grund(f: &Forest, token: &str, args: &[&str]) -> anyhow::Result<Value> {
+pub(super) async fn grund(f: &Forest, token: &str, args: &[&str]) -> anyhow::Result<Value> {
     let home = data_dir();
     std::fs::create_dir_all(&home)?;
     let mut command = std::process::Command::new(grund_binary());

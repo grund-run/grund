@@ -675,16 +675,42 @@ pub const LEAVES: &[Leaf] = &[
         "volume list",
         "grund.volume.v1.ListVolumesResponse",
         &["grund.volume.v1.VolumeService/ListVolumes"],
-        &["grund volume list photos"],
+        &[
+            "grund volume list",
+            "grund volume list --lifecycle released --stack shop",
+            "grund volume list photos",
+        ],
     ),
     read(
         "volume show",
         "grund.volume.v1.GetVolumeStatusResponse",
         &[
+            "grund.volume.v1.VolumeService/GetVolume",
             "grund.volume.v1.VolumeService/ListVolumes",
             "grund.volume.v1.VolumeService/GetVolumeStatus",
         ],
-        &["grund volume show photos data"],
+        &[
+            "grund volume show shop-db-data",
+            "grund volume show photos data",
+        ],
+    ),
+    write(
+        "volume free",
+        "grund.volume.v1.Volume",
+        &[
+            "grund.volume.v1.VolumeService/GetVolume",
+            "grund.volume.v1.VolumeService/FreeVolume",
+        ],
+        &["grund volume free shop-db-data"],
+    ),
+    write(
+        "volume reclaim",
+        "grund.volume.v1.Volume",
+        &[
+            "grund.volume.v1.VolumeService/GetVolume",
+            "grund.volume.v1.VolumeService/SetVolumeReclaim",
+        ],
+        &["grund volume reclaim shop-db-data delete"],
     ),
     write(
         "volume create",
@@ -716,10 +742,14 @@ pub const LEAVES: &[Leaf] = &[
             "volume delete",
             "grund.volume.v1.Volume",
             &[
+                "grund.volume.v1.VolumeService/GetVolume",
                 "grund.volume.v1.VolumeService/ListVolumes",
                 "grund.volume.v1.VolumeService/DeleteVolume",
             ],
-            &["grund volume delete photos data --yes"],
+            &[
+                "grund volume delete shop-db-data --yes",
+                "grund volume delete photos data --yes",
+            ],
         )
     },
     Leaf {
@@ -738,10 +768,14 @@ pub const LEAVES: &[Leaf] = &[
         "volume undelete",
         "grund.volume.v1.Volume",
         &[
+            "grund.volume.v1.VolumeService/GetVolume",
             "grund.volume.v1.VolumeService/ListVolumes",
             "grund.volume.v1.VolumeService/RestoreVolume",
         ],
-        &["grund volume undelete photos data"],
+        &[
+            "grund volume undelete shop-db-data",
+            "grund volume undelete photos data",
+        ],
     ),
     Leaf {
         destructive: true,

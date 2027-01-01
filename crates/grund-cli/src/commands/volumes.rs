@@ -11,64 +11,57 @@ use uuid::Uuid;
 
 use crate::{
     api::Api,
-    commands::{Noun, done, dry_run},
+    commands::{Noun, dry_run},
     context::Ctx,
     error::{CliError, CliResult, Code},
     output::Output,
 };
+
+mod backups;
+mod by_name;
+
+pub use backups::BackupsAction;
 
 const SERVICE: &str = "grund.volume.v1.VolumeService";
 
 pub type VolumesCommand = Noun<VolumesAction>;
 
 #[derive(Debug, Subcommand)]
-pub enum BackupsAction {
-    #[command(
-        about = "Show the S3 destination and latest successful verification (never credentials)"
-    )]
-    Status,
-    #[command(
-        about = "Set an app volume's S3-compatible destination; read the secret access key from stdin"
-    )]
-    Set {
-        #[arg(long, required = true)]
-        endpoint: String,
-        #[arg(long, required = true)]
-        bucket: String,
-        #[arg(long, required = true)]
-        access_key_id: String,
-        #[arg(long, help = "Reuse this key for a safe retry")]
-        idempotency_key: Option<String>,
-        #[arg(
-            long,
-            help = "Show a redacted request without reading the secret or changing anything"
-        )]
-        dry_run: bool,
-    },
-    #[command(about = "List only completed and verified recovery points")]
-    Points,
-    #[command(
-        about = "Export the repository password to a new private file for independent recovery"
-    )]
-    ExportKey {
-        #[arg(long, required = true, value_name = "PATH")]
-        file: std::path::PathBuf,
-        #[arg(long, help = "Do not ask; needed when nobody can be asked")]
-        yes: bool,
-        #[arg(
-            long,
-            help = "Show the redacted request without reading or writing the key"
-        )]
-        dry_run: bool,
-    },
-}
-
-#[derive(Debug, Subcommand)]
 pub enum VolumesAction {
-    #[command(about = "List an app's volumes, including detached ones")]
-    List { app: String },
-    #[command(about = "Show a volume and its current attachment and measured usage")]
-    Show { app: String, volume: String },
+    #[command(about = "List the organisation's volumes by name, or an app's volumes")]
+    List {
+        #[arg(help = "An app, for its volumes including detached ones")]
+        app: Option<String>,
+        #[arg(long, conflicts_with = "app", value_parser = ["available", "attached", "released", "deleting"])]
+        lifecycle: Option<String>,
+        #[arg(
+            long,
+            conflicts_with = "app",
+            help = "Only the volumes this stack claims or last claimed"
+        )]
+        stack: Option<String>,
+    },
+    #[command(about = "Show a volume by name, or an app's volume and its measured usage")]
+    Show {
+        #[arg(value_name = "VOLUME|APP")]
+        target: String,
+        #[arg(help = "After an app, that app's volume")]
+        volume: Option<String>,
+    },
+    #[command(about = "Forget a released volume's last claim; it becomes available to any stack")]
+    Free {
+        volume: String,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    #[command(about = "Set whether a volume is kept (retain) or deleted when its claim ends")]
+    Reclaim {
+        volume: String,
+        #[arg(value_parser = ["retain", "delete"])]
+        policy: String,
+        #[arg(long)]
+        dry_run: bool,
+    },
     #[command(about = "Create an app-owned own-machine directory or a sized hosted block volume")]
     Create {
         app: String,
@@ -155,8 +148,10 @@ pub enum VolumesAction {
     },
     #[command(about = "Restore the SAME pending-deletion volume before its purge deadline")]
     Undelete {
-        app: String,
-        volume: String,
+        #[arg(value_name = "VOLUME|APP")]
+        target: String,
+        #[arg(help = "After an app, that app's volume")]
+        volume: Option<String>,
         #[arg(long)]
         dry_run: bool,
     },
@@ -164,8 +159,10 @@ pub enum VolumesAction {
         about = "Stop an unused volume now; recoverable until its configured deadline (seven days by default)"
     )]
     Delete {
-        app: String,
-        volume: String,
+        #[arg(value_name = "VOLUME|APP")]
+        target: String,
+        #[arg(help = "After an app, that app's volume")]
+        volume: Option<String>,
         #[arg(long)]
         yes: bool,
         #[arg(long)]
@@ -249,8 +246,12 @@ fn volume_status_output(volume: Value) -> Output {
 pub async fn run(ctx: &Ctx, action: VolumesAction) -> CliResult<Output> {
     let api = ctx.api()?;
     let org = ctx.org(&api).await?;
+    let action = match by_name::route(ctx, &api, &org, action).await? {
+        Ok(output) => return Ok(output),
+        Err(action) => action,
+    };
     match action {
-        VolumesAction::List { app } => {
+        VolumesAction::List { app: Some(app), .. } => {
             let answer = api
                 .call(
                     &format!("{SERVICE}/ListVolumes"),
@@ -259,7 +260,10 @@ pub async fn run(ctx: &Ctx, action: VolumesAction) -> CliResult<Output> {
                 .await?;
             Ok(Output::table(answer, "/volumes", VOLUMES))
         }
-        VolumesAction::Show { app, volume } => {
+        VolumesAction::Show {
+            target: app,
+            volume: Some(volume),
+        } => {
             let row = find(&api, &org, &app, &volume).await?;
             let answer = api
                 .call(
@@ -352,118 +356,7 @@ pub async fn run(ctx: &Ctx, action: VolumesAction) -> CliResult<Output> {
             app,
             volume,
             action,
-        } => {
-            let row = find(&api, &org, &app, &volume).await?;
-            let id = &row["volumeId"];
-            match action {
-                BackupsAction::Status => {
-                    let answer = api
-                        .call(
-                            &format!("{SERVICE}/GetBackupDestination"),
-                            json!({"organisation": org, "app": app, "volumeId": id}),
-                        )
-                        .await?;
-                    Ok(Output::fields(answer["destination"].clone()))
-                }
-                BackupsAction::Set {
-                    endpoint,
-                    bucket,
-                    access_key_id,
-                    idempotency_key,
-                    dry_run: preview,
-                } => {
-                    let current = api
-                        .call(
-                            &format!("{SERVICE}/GetBackupDestination"),
-                            json!({"organisation": org, "app": app, "volumeId": id}),
-                        )
-                        .await?;
-                    let mut request = json!({
-                        "organisation": org,
-                        "app": app,
-                        "volumeId": id,
-                        "expectedVersion": current["destination"]["version"],
-                        "idempotencyKey": idempotency_key.unwrap_or_else(|| Uuid::now_v7().to_string()),
-                        "endpoint": endpoint,
-                        "bucket": bucket,
-                        "accessKeyId": access_key_id,
-                    });
-                    if preview {
-                        request["secretAccessKey"] = json!("<read from stdin; redacted>");
-                        return Ok(dry_run(
-                            &[(format!("{SERVICE}/SetBackupDestination"), request)],
-                            vec![],
-                        ));
-                    }
-                    let secret = ctx.read_stdin("S3 secret access key")?;
-                    let secret = secret.trim_end_matches(['\r', '\n']);
-                    if secret.is_empty() {
-                        return Err(CliError::usage(
-                            "the S3 secret access key on stdin is empty",
-                        ));
-                    }
-                    request["secretAccessKey"] = json!(secret);
-                    let answer = api
-                        .call(&format!("{SERVICE}/SetBackupDestination"), request)
-                        .await?;
-                    Ok(Output::fields(answer["destination"].clone()))
-                }
-                BackupsAction::Points => {
-                    let answer = api
-                        .call(
-                            &format!("{SERVICE}/ListRecoveryPoints"),
-                            json!({"organisation": org, "app": app, "volumeId": id}),
-                        )
-                        .await?;
-                    Ok(Output::table(answer, "/points", POINTS))
-                }
-                BackupsAction::ExportKey {
-                    file,
-                    yes,
-                    dry_run: preview,
-                } => {
-                    if preview {
-                        return Ok(dry_run(
-                            &[(
-                                format!("{SERVICE}/ExportBackupKey"),
-                                json!({"organisation": org, "app": app, "volumeId": id}),
-                            )],
-                            vec![
-                                json!({"path": file.display().to_string(), "before": "absent", "after": "private key file (mode 0600)"}),
-                            ],
-                        ));
-                    }
-                    ctx.confirm(
-                        yes,
-                        &format!(
-                            "Export {app}/{volume}'s backup decryption password to {}",
-                            file.display()
-                        ),
-                    )?;
-                    let answer = api
-                        .call(
-                            &format!("{SERVICE}/ExportBackupKey"),
-                            json!({"organisation": org, "app": app, "volumeId": id}),
-                        )
-                        .await?;
-                    let key = answer["repositoryPassword"].as_str().ok_or_else(|| {
-                        CliError::new(Code::Failed, "the instance returned no backup key")
-                    })?;
-                    use std::{io::Write, os::unix::fs::OpenOptionsExt};
-                    let mut out = std::fs::OpenOptions::new()
-                        .write(true)
-                        .create_new(true)
-                        .mode(0o600)
-                        .open(&file)?;
-                    out.write_all(key.as_bytes())?;
-                    out.sync_all()?;
-                    Ok(done(format!(
-                        "Saved the backup key to {} (mode 0600).",
-                        file.display()
-                    )))
-                }
-            }
-        }
+        } => backups::run(ctx, &api, &org, (app, volume), action).await,
         VolumesAction::Restore {
             app,
             volume,
@@ -545,8 +438,8 @@ pub async fn run(ctx: &Ctx, action: VolumesAction) -> CliResult<Output> {
             Ok(Output::fields(answer["volume"].clone()))
         }
         VolumesAction::Undelete {
-            app,
-            volume,
+            target: app,
+            volume: Some(volume),
             dry_run: preview,
         } => {
             let row = find(&api, &org, &app, &volume).await?;
@@ -610,8 +503,8 @@ pub async fn run(ctx: &Ctx, action: VolumesAction) -> CliResult<Output> {
             Ok(Output::fields(answer["volume"].clone()))
         }
         VolumesAction::Delete {
-            app,
-            volume,
+            target: app,
+            volume: Some(volume),
             yes,
             dry_run: preview,
         } => {
@@ -638,6 +531,14 @@ pub async fn run(ctx: &Ctx, action: VolumesAction) -> CliResult<Output> {
                 .call(&format!("{SERVICE}/DeleteVolume"), request)
                 .await?;
             Ok(Output::fields(answer["volume"].clone()))
+        }
+        VolumesAction::List { app: None, .. }
+        | VolumesAction::Show { volume: None, .. }
+        | VolumesAction::Delete { volume: None, .. }
+        | VolumesAction::Undelete { volume: None, .. }
+        | VolumesAction::Free { .. }
+        | VolumesAction::Reclaim { .. } => {
+            unreachable!("by_name::route runs the organisation-scoped forms")
         }
     }
 }

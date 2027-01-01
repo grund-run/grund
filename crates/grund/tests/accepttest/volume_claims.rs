@@ -17,7 +17,7 @@ async fn ship(f: &Forest, extra: &str, intent: &str) -> anyhow::Result<serde_jso
     ship_as(f, "ordered", extra, intent).await
 }
 
-async fn ship_as(
+pub(super) async fn ship_as(
     f: &Forest,
     name: &str,
     extra: &str,
@@ -29,7 +29,7 @@ async fn ship_as(
     settled(f, name).await
 }
 
-async fn delete(
+pub(super) async fn delete(
     f: &Forest,
     name: &str,
     version: &serde_json::Value,
