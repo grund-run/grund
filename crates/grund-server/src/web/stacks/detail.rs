@@ -2,13 +2,14 @@ use axum::{
     extract::{Path, Query, State as AxumState},
     http::StatusCode,
 };
-use grund_store::organisations::Membership;
+use grund_store::{organisations::Membership, volume_resources::Filter};
 use serde::Deserialize;
 use uuid::Uuid;
 
 use super::{Action, ActionForm, Errors, managed};
 use crate::{
     services::{
+        VolumesState,
         sessions::Session,
         stacks::{Error, StackView, StacksState},
     },
@@ -18,6 +19,7 @@ use crate::{
         browser::Browser,
         orgs::Member,
         pages::{PageError, PageResult, not_found_page, signed_in_typed},
+        volumes::{VolumeItem, item},
     },
 };
 
@@ -30,6 +32,7 @@ pub struct DetailPage<'a> {
     pub action: Action,
     pub form: &'a ActionForm,
     pub errors: &'a Errors,
+    pub released: &'a [VolumeItem],
 }
 
 #[derive(Default, Deserialize)]
@@ -94,6 +97,18 @@ pub(super) async fn render_detail(
     errors: &Errors,
 ) -> PageResult {
     let managed = managed::of_stack(state, membership.organisation_id, stack.id).await?;
+    let filter = Filter {
+        stack_id: Some(stack.id),
+        ..Filter::default()
+    };
+    let released: Vec<_> = state
+        .volumes()
+        .organisation(membership.organisation_id, filter)
+        .await?
+        .iter()
+        .filter(|volume| volume.lifecycle != "attached")
+        .map(|volume| item(volume, &membership.role))
+        .collect();
     signed_in_typed(
         state,
         browser,
@@ -119,6 +134,7 @@ pub(super) async fn render_detail(
                 action,
                 form,
                 errors,
+                released: &released,
             })
         },
     )

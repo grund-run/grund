@@ -25,7 +25,7 @@ props crate::web::stacks::DeployPage<'_> { slug, manages, csrf, form, preview, e
         <Para>{service.name}: restarting briefly interrupts this service.</Para>
       }}
       {if !plan.removed_services.is_empty() {
-        <Para>Services to remove: {plan.removed_services.join(", ")}. Their retained data remains recoverable until retention expires.</Para>
+        <Para>Services to remove: {plan.removed_services.join(", ")}. Their volumes follow their reclaim policy.</Para>
       }}
       {if !plan.hosts.added.is_empty() {
         <Para>Hosts to bind: {plan.hosts.added.join(", ")}.</Para>
@@ -76,7 +76,7 @@ props crate::web::stacks::DeployPage<'_> { slug, manages, csrf, form, preview, e
         <HiddenField name="refresh_template" value={&form.refresh_template} />
       }}
       {if preview.is_some_and(|plan| !plan.removed_services.is_empty()) {
-        <Field name="confirmed_removals" label="Confirm service removals" value={&form.confirmed_removals} required hint="Type every listed service name separated by commas. Retained data is not purged." form={Some(&state)} />
+        <Field name="confirmed_removals" label="Confirm service removals" value={&form.confirmed_removals} required hint="Type every listed service name separated by commas. Their volumes follow their reclaim policy." form={Some(&state)} />
       } else {
         <HiddenField name="confirmed_removals" value={&form.confirmed_removals} />
         {if let Some(message) = state.error("confirmed_removals") { <FieldError text={message} /> }}

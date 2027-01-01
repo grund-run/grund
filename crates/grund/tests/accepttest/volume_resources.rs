@@ -11,7 +11,12 @@ use crate::accepttest::{
 
 const VOLUMES: &str = "/grund.volume.v1.VolumeService";
 
-async fn volumes(f: &Forest, method: &str, body: Value, status: u16) -> anyhow::Result<Value> {
+pub(super) async fn volumes(
+    f: &Forest,
+    method: &str,
+    body: Value,
+    status: u16,
+) -> anyhow::Result<Value> {
     f.when
         .calling(&format!("{VOLUMES}/{method}"), &body.to_string())
         .await?;

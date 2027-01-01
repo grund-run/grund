@@ -51,6 +51,7 @@ const ORG_PAGES: &[&str] = &[
     "/deploy?mode=premade",
     "/deploy?template=nginx",
     "/domains",
+    "/volumes",
     "/templates",
     "/machines",
     "/machines?tab=disconnected&q=x",
