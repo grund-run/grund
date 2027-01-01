@@ -22,9 +22,11 @@ use crate::{
 };
 
 mod acts;
+mod create;
 mod view;
 
 pub use acts::Act;
+pub use create::{CreateForm, CreatePanel, create};
 pub use view::{GROUPS, VolumeItem, item};
 
 pub struct VolumesPage<'a> {
@@ -33,6 +35,7 @@ pub struct VolumesPage<'a> {
     pub volumes: Vec<VolumeItem>,
     pub notice: &'a str,
     pub error: &'a str,
+    pub create: Option<&'a CreatePanel>,
 }
 
 /// `GET /{org}/volumes`.
@@ -49,8 +52,10 @@ pub async fn volumes_page(
         .iter()
         .map(|volume| item(volume, &membership.role))
         .collect();
+    let create = create::panel(&state, membership.organisation_id, &membership.role).await?;
     let notice = match query.done.as_str() {
         "changed" => "Volume changed.",
+        "created" => "Volume created. A stack claims it by name with existing: true.",
         _ => "",
     };
     signed_in_typed(
@@ -70,24 +75,12 @@ pub async fn volumes_page(
                 csrf,
                 volumes,
                 notice,
-                error: refusal(&query.error),
+                error: acts::refusal(&query.error),
+                create: create.as_ref(),
             })
         },
     )
     .await
-}
-
-fn refusal(code: &str) -> &'static str {
-    match code {
-        "gone" => "That volume no longer exists.",
-        "changed" => "The volume changed since the page loaded. Review it and try again.",
-        "claimed" => {
-            "An attached volume is neither freed nor deleted. Remove it from its declaration first."
-        }
-        "not-allowed" => "Your role does not allow that.",
-        "refused" => "The volume's state no longer allows that change.",
-        _ => "",
-    }
 }
 
 #[derive(Deserialize)]

@@ -1,10 +1,10 @@
-use crate::templates::compiled::components::{PageHead, Banner, Section, Rows, EmptyState, VolumeRow};
-props crate::web::volumes::VolumesPage<'_> { slug, csrf, volumes, notice, error };
+use crate::templates::compiled::components::{PageHead, Banner, Section, Rows, EmptyState, VolumeRow, Panel, Form, Field, Select, ToggleField, Actions, Button, HiddenField};
+props crate::web::volumes::VolumesPage<'_> { slug, csrf, volumes, notice, error, create };
 
 <PageHead title="Volumes" />
 <Banner text={error} ok={Some(notice)} />
 {if volumes.is_empty() {
-  <EmptyState title="No volumes yet" text="Volumes appear when a stack or app declares one." />
+  <EmptyState title="No volumes yet" text="Volumes appear when a stack or app declares one, or when you create one." />
 }}
 {for (lifecycle, title) in crate::web::volumes::GROUPS {
   {let group: Vec<_> = volumes.iter().filter(|volume| volume.lifecycle == lifecycle).collect();}
@@ -15,4 +15,20 @@ props crate::web::volumes::VolumesPage<'_> { slug, csrf, volumes, notice, error 
       }}</Rows>
     </Section>
   }}
+}}
+{if let Some(create) = create {
+  <Panel id="create-volume" title="Create a volume">
+    {if create.machines.is_empty() {
+      <EmptyState text="None of your own machines can hold a volume now. Hosted volumes come from a stack declaration." />
+    } else {
+      <Form action="/{slug}/volumes/create" csrf={csrf} autocomplete={Some("off")}>
+        <HiddenField name="key" value={&create.key} />
+        <Field name="name" label="Name" required autocomplete="off" hint="a–z, 0–9 and '-'. A stack claims it by this name with existing: true." width={Some("md")} mono />
+        <Select name="machine" id="machine" label="Machine" options={&create.options()} selected="" required />
+        <Select name="reclaim" id="reclaim" label="When its claim ends" options={&[("retain", "Keep it"), ("delete", "Delete it")]} selected="retain" />
+        <ToggleField name="backup" label="Back up daily" checked={false} hint="Protected once an S3 destination and a verified recovery point exist." state="" />
+        <Actions note="The volume is a directory on the machine, available until a stack claims it."><Button label="Create volume" kind="primary" /></Actions>
+      </Form>
+    }}
+  </Panel>
 }}

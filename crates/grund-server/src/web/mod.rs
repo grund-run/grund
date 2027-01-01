@@ -196,6 +196,7 @@ pub fn router(state: State) -> Router {
         .route("/{org}/stacks/{stack}/{action}", post(stacks::mutate))
         .route("/{org}/volumes", get(volumes::volumes_page))
         .route("/{org}/volumes/change", post(volumes::change))
+        .route("/{org}/volumes/create", post(volumes::create))
         .route(
             "/{org}/domains",
             get(domains::domains_page).post(domains::add),

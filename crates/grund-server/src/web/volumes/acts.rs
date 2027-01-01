@@ -76,3 +76,21 @@ pub fn allowed(change: Change, role: &str) -> bool {
         _ => matches!(role, "owner" | "admin"),
     }
 }
+
+pub(super) fn refusal(code: &str) -> &'static str {
+    match code {
+        "gone" => "That volume no longer exists.",
+        "changed" => "The volume changed since the page loaded. Review it and try again.",
+        "claimed" => {
+            "An attached volume is neither freed nor deleted. Remove it from its declaration first."
+        }
+        "not-allowed" => "Your role does not allow that.",
+        "machine" => "Choose one of your own machines that can hold volumes.",
+        "name" => "Name the volume with a lowercase DNS label no other volume has.",
+        "resubmitted" => {
+            "That form was already used for another volume. Reload the page and try again."
+        }
+        "refused" => "The volume's state no longer allows that change.",
+        _ => "",
+    }
+}
