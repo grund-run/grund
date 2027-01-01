@@ -63,14 +63,14 @@ fn hostname() -> String {
 
 fn open_browser(url: &str) {
     for opener in ["xdg-open", "open"] {
-        if std::process::Command::new(opener)
+        let mut command = std::process::Command::new(opener);
+        command
             .arg(url)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .is_ok()
-        {
+            .stderr(std::process::Stdio::null());
+        crate::telemetry::propagate(&mut command);
+        if command.spawn().is_ok() {
             return;
         }
     }

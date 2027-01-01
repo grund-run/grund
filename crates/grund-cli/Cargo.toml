@@ -30,6 +30,7 @@ grund-crypto.workspace = true
 indicatif = { version = "0.18", default-features = false }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 libc = "0.2"
+nospan.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
 rustix = { version = "1.1", features = ["fs", "pipe"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
@@ -38,6 +39,8 @@ serde_json.workspace = true
 sha2.workspace = true
 tempfile = "3"
 tokio = { workspace = true, features = ["io-std", "io-util", "process", "fs"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
 uuid.workspace = true
 webpki-roots = "1"
 

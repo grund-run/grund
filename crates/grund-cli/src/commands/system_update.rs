@@ -124,7 +124,7 @@ async fn checked_doctor(command: &mut Command, operation: &str) -> CliResult<ser
         .kill_on_drop(true)
         .stdin(Stdio::null())
         .stderr(Stdio::null());
-    let result = tokio::time::timeout(Duration::from_secs(300), command.output())
+    let result = tokio::time::timeout(Duration::from_secs(300), crate::telemetry::output(command))
         .await
         .map_err(|_| failed(format!("{operation} exceeded its five-minute deadline")))?
         .map_err(|_| failed(format!("could not execute {operation}")))?;
@@ -741,7 +741,7 @@ async fn stream_to_file(
         .stdout(Stdio::from(file.try_clone().map_err(io)?))
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    let status = tokio::time::timeout(Duration::from_secs(1800), command.status())
+    let status = tokio::time::timeout(Duration::from_secs(1800), crate::telemetry::status(command))
         .await
         .map_err(|_| failed(format!("{operation} exceeded its 30-minute deadline")))?
         .map_err(|_| failed(format!("could not execute {operation}")))?;
@@ -810,10 +810,13 @@ async fn backup(root: &Path, destination: &Path, version: &str, image: &str) -> 
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    let status = tokio::time::timeout(Duration::from_secs(300), validate.status())
-        .await
-        .map_err(|_| failed("backup validation exceeded its five-minute deadline"))?
-        .map_err(io)?;
+    let status = tokio::time::timeout(
+        Duration::from_secs(300),
+        crate::telemetry::status(&mut validate),
+    )
+    .await
+    .map_err(|_| failed("backup validation exceeded its five-minute deadline"))?
+    .map_err(io)?;
     if !status.success() {
         return Err(failed(
             "pg_restore rejected the backup; migration was not started",

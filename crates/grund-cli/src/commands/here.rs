@@ -55,10 +55,13 @@ pub(crate) async fn agent_json(agent: &PathBuf, args: &[&str]) -> Option<(bool, 
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    let output = tokio::time::timeout(Duration::from_secs(60), command.output())
-        .await
-        .ok()?
-        .ok()?;
+    let output = tokio::time::timeout(
+        Duration::from_secs(60),
+        crate::telemetry::output(&mut command),
+    )
+    .await
+    .ok()?
+    .ok()?;
     let value = serde_json::from_slice(&output.stdout).ok()?;
     Some((output.status.success(), value))
 }

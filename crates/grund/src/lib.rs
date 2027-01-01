@@ -40,6 +40,7 @@
 //! use yet (`ee/LICENSE`); build with `--features ee` to develop or test
 //! them.
 
+mod client;
 mod probe;
 
 use clap::{CommandFactory, Parser, Subcommand};
@@ -613,37 +614,10 @@ pub async fn run_with_extensions(
         }
         None => {}
     }
-    let mut args = args;
-    let original = args.len();
-    let cli = loop {
-        let parsed = command()
-            .try_get_matches_from(&args)
-            .and_then(|matches| <Cli as clap::FromArgMatches>::from_arg_matches(&matches));
-        match parsed {
-            Ok(cli) => break cli,
-            Err(error) => {
-                if args.len() < original + 3
-                    && let Some(completed) = grund_cli::attended::complete(&args, &error).await
-                {
-                    args = completed;
-                    continue;
-                }
-                match grund_cli::usage_error(&error, &args) {
-                    Some(status) => std::process::exit(status),
-                    None => error.exit(),
-                }
-            }
-        }
-    };
-    if args.len() > original {
-        grund_cli::attended::ran(&args);
-    }
+    let (cli, invocation) = client::parse(args).await;
     match cli.command.role() {
         Ok(role) => run_role(role, &cli.telemetry, extensions_for).await,
-        Err(client) => {
-            let status = grund_cli::run(*client, command(), revision).await;
-            std::process::exit(status);
-        }
+        Err(client) => client::run(*client, invocation, revision).await,
     }
 }
 

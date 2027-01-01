@@ -196,15 +196,16 @@ pub async fn run(_ctx: &Ctx, action: BundleAction) -> CliResult<Output> {
         .await?;
         names.push(archive.name);
     }
-    let status = std::process::Command::new("tar")
-        .arg("-cf")
-        .arg(&output)
-        .arg("-C")
-        .arg(staging.path())
-        .arg(".")
-        .stdin(std::process::Stdio::null())
-        .status()
-        .map_err(|e| CliError::new(Code::Failed, format!("could not run tar: {e}")))?;
+    let status = crate::telemetry::std_status(
+        std::process::Command::new("tar")
+            .arg("-cf")
+            .arg(&output)
+            .arg("-C")
+            .arg(staging.path())
+            .arg(".")
+            .stdin(std::process::Stdio::null()),
+    )
+    .map_err(|e| CliError::new(Code::Failed, format!("could not run tar: {e}")))?;
     if !status.success() {
         return Err(CliError::new(
             Code::Failed,

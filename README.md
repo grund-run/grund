@@ -699,6 +699,39 @@ This setting does not configure VPNs, DNS, forwarding, identity-provider access
 or certificate-authority reachability. No production activation or live probe
 is established by adding this opt-in.
 
+### CLI telemetry
+
+The client commands (`grund app …`, `grund auth …`, `grund system …` and the
+rest; not `grund serve` or the agent) can send OpenTelemetry traces through
+[nospan](https://github.com/kjuulh/nospan). It is **off** unless
+`OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) is set:
+without it there is no thread, no connection and no change in output.
+
+```bash
+OTEL_EXPORTER_OTLP_ENDPOINT=https://collector.example.com:4318 grund app list
+```
+
+`TRACEPARENT` joins an existing trace (a CI job's, say) without turning export
+on. `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` override the resource;
+`OTEL_SDK_DISABLED=true` or `NOSPAN_CAPTURE=off` turn recording off or down.
+An unreachable collector adds at most about 100 ms to the exit.
+
+Each invocation is one span named by its command path (`grund app list`),
+with child spans for each API call (named by its RPC, such as
+`grund.app.v1.AppService/ListApps`, with the HTTP status), each progress
+step, each release download (its public URL), and each child process (named
+by its executable, with its exit code). Child processes get `TRACEPARENT`, so
+instrumented tools nest below.
+
+Recorded, redacted by default: the command path, the **names** of the flags
+given (`--org`, not its value), the exit code, a stable `error.type` (the
+error code, such as `unauthenticated`), the error message after nospan scrubs
+credentials and tokens from it (a connection error names the instance address,
+as it does on stderr), and process details (executable name and path, pid,
+argument count, whether it is interactive). Never recorded: flag values,
+positional arguments, tokens, request or response bodies, environment values,
+and stdout or stderr.
+
 ## Deploy from CI
 
 CI runs the CLI with a personal access token:

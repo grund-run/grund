@@ -1,9 +1,9 @@
-use std::{borrow::Cow, fs, net::IpAddr, path::Path, process::Stdio, time::Duration};
+use std::{borrow::Cow, fs, net::IpAddr, path::Path, time::Duration};
 
 use serde::{Deserialize, Serialize};
-use tokio::{io::AsyncWriteExt, process::Command};
+use tokio::process::Command;
 
-use super::{atomic_write, compose, failed, io, read_managed, run};
+use super::{atomic_write, compose, failed, io, process::probe, read_managed, run};
 use crate::{
     error::{CliError, CliResult, Code},
     progress::Progress,
@@ -137,19 +137,6 @@ fn compose_v2(version: &str) -> bool {
         .is_some_and(|major| major >= 2)
 }
 
-async fn probe(command: &mut Command) -> Option<Vec<u8>> {
-    command
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    tokio::time::timeout(Duration::from_secs(30), command.output())
-        .await
-        .ok()?
-        .ok()
-        .filter(|out| out.status.success())
-        .map(|out| out.stdout)
-}
-
 pub(super) async fn docker(progress: &Progress) -> CliResult<()> {
     let engine =
         Path::new("/usr/sbin/dockerd").is_file() || Path::new("/usr/bin/dockerd").is_file();
@@ -264,39 +251,6 @@ pub(super) async fn docker(progress: &Progress) -> CliResult<()> {
             super::platform(true),
         )
         .await
-}
-
-pub(super) async fn input(
-    command: &mut Command,
-    bytes: &[u8],
-    operation: &str,
-) -> CliResult<Vec<u8>> {
-    command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    let mut child = command
-        .spawn()
-        .map_err(|_| failed(format!("could not execute {operation}")))?;
-    let mut stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| failed("could not open local command input"))?;
-    tokio::time::timeout(Duration::from_secs(1800), async move {
-        stdin.write_all(bytes).await.map_err(io)?;
-        drop(stdin);
-        let output = child.wait_with_output().await.map_err(io)?;
-        if !output.status.success() {
-            return Err(failed(format!(
-                "{operation} failed ({}); rerun with --verbose for the operation name",
-                output.status
-            )));
-        }
-        Ok(output.stdout)
-    })
-    .await
-    .map_err(|_| failed(format!("{operation} exceeded its deadline")))?
 }
 
 const DOMAIN_JOURNAL: &str = ".domain-change.json";

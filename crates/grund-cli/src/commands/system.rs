@@ -3,8 +3,6 @@ use std::{
     io::Write,
     os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
-    process::Stdio,
-    time::Duration,
 };
 
 use clap::{Args, ValueEnum};
@@ -23,6 +21,10 @@ pub(crate) mod release;
 
 #[path = "system/local.rs"]
 mod local;
+
+#[path = "system/process.rs"]
+mod process;
+pub(crate) use process::run;
 
 pub(crate) const ROOT: &str = "/opt/grund";
 const SERVER_UNIT: &str = "/etc/systemd/system/grund-server.service";
@@ -204,24 +206,6 @@ pub(crate) fn failed(message: impl Into<String>) -> CliError {
 
 pub(crate) fn io(error: std::io::Error) -> CliError {
     failed(format!("local filesystem operation failed: {error}"))
-}
-
-pub(crate) async fn run(command: &mut Command, operation: &str) -> CliResult<Vec<u8>> {
-    command
-        .kill_on_drop(true)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null());
-    let result = tokio::time::timeout(Duration::from_secs(1800), command.output())
-        .await
-        .map_err(|_| failed(format!("{operation} exceeded its 30-minute deadline")))?
-        .map_err(|_| failed(format!("could not execute {operation}")))?;
-    if !result.status.success() {
-        return Err(failed(format!(
-            "{operation} failed ({}); inspect local service/container logs",
-            result.status
-        )));
-    }
-    Ok(result.stdout)
 }
 
 pub(crate) async fn platform(docker: bool) -> CliResult<()> {
@@ -783,7 +767,7 @@ async fn install_inner(ctx: &Ctx, mut args: InstallArgs, progress: &Progress) ->
                     "Preparing your account setup",
                     "Run it again with --verbose to see which setup step failed.",
                     async {
-                        local::input(
+                        process::input(
                             compose(root).args([
                                 "run",
                                 "--rm",

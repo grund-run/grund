@@ -263,10 +263,11 @@ struct EchoRestore {
 impl Drop for EchoRestore {
     fn drop(&mut self) {
         if let Ok(tty) = self.tty.try_clone() {
-            let _ = std::process::Command::new("stty")
-                .arg(&self.state)
-                .stdin(tty)
-                .status();
+            let _ = crate::telemetry::std_status(
+                std::process::Command::new("stty")
+                    .arg(&self.state)
+                    .stdin(tty),
+            );
         }
         let _ = writeln!(&self.tty);
     }
@@ -277,10 +278,11 @@ fn prompt_secret(service: &str, name: &str) -> CliResult<String> {
         .read(true)
         .write(true)
         .open("/dev/tty")?;
-    let saved = std::process::Command::new("stty")
-        .arg("-g")
-        .stdin(tty.try_clone()?)
-        .output()?;
+    let saved = crate::telemetry::std_output(
+        std::process::Command::new("stty")
+            .arg("-g")
+            .stdin(tty.try_clone()?),
+    )?;
     if !saved.status.success() {
         return Err(CliError::new(
             Code::Failed,
@@ -291,10 +293,11 @@ fn prompt_secret(service: &str, name: &str) -> CliResult<String> {
         state: String::from_utf8_lossy(&saved.stdout).trim().to_string(),
         tty: tty.try_clone()?,
     };
-    let status = std::process::Command::new("stty")
-        .arg("-echo")
-        .stdin(tty.try_clone()?)
-        .status()?;
+    let status = crate::telemetry::std_status(
+        std::process::Command::new("stty")
+            .arg("-echo")
+            .stdin(tty.try_clone()?),
+    )?;
     if !status.success() {
         return Err(CliError::new(
             Code::Failed,

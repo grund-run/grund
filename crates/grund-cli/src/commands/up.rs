@@ -34,6 +34,7 @@ pub fn exec(ctx: &Ctx, args: UpArgs) -> CliError {
         command.arg("--json");
     }
     command.arg("up").args(&args.args);
+    crate::telemetry::propagate(&mut command);
     let error = command.exec();
     if error.kind() == std::io::ErrorKind::NotFound {
         CliError::new(

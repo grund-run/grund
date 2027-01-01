@@ -89,18 +89,21 @@ async fn in_container(args: &[&str]) -> CliResult<std::process::Output> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    tokio::time::timeout(Duration::from_secs(300), command.output())
-        .await
-        .map_err(|_| {
-            CliError::new(
-                Code::Failed,
-                "the dashboard did not answer within 5 minutes",
-            )
-        })?
-        .map_err(|_| {
-            CliError::new(Code::Failed, "could not run docker compose")
-                .hint("run it as root on the dashboard's computer, with Docker running")
-        })
+    tokio::time::timeout(
+        Duration::from_secs(300),
+        crate::telemetry::output(&mut command),
+    )
+    .await
+    .map_err(|_| {
+        CliError::new(
+            Code::Failed,
+            "the dashboard did not answer within 5 minutes",
+        )
+    })?
+    .map_err(|_| {
+        CliError::new(Code::Failed, "could not run docker compose")
+            .hint("run it as root on the dashboard's computer, with Docker running")
+    })
 }
 
 fn refused(what: &str, output: &std::process::Output) -> CliError {

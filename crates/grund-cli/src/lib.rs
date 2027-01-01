@@ -31,11 +31,12 @@ pub mod output;
 pub mod progress;
 pub mod schema;
 pub mod skill;
+pub mod telemetry;
+mod usage;
 
 pub use commands::Command;
 use context::Ctx;
-use error::{CliError, Code};
-use output::Format;
+pub use usage::usage_error;
 
 /// The release tag supplied by `GRUND_VERSION`, or the crate version for local builds.
 pub const VERSION: &str = env!("GRUND_VERSION");
@@ -47,8 +48,14 @@ pub fn client_name(revision: &str) -> String {
 }
 
 /// Runs a client command and returns the process's exit status. `root` is
-/// the whole `grund` command, for `describe`, `skill` and `mcp`.
-pub async fn run(command: Command, root: clap::Command, revision: &'static str) -> i32 {
+/// the whole `grund` command, for `describe`, `skill` and `mcp`. A failure
+/// is recorded on the invocation's span.
+pub async fn run(
+    command: Command,
+    root: clap::Command,
+    revision: &'static str,
+    telemetry: &telemetry::Telemetry,
+) -> i32 {
     let ctx = Ctx::new(command.global().clone());
     let format = ctx.format;
     match commands::execute(command, &ctx, &root, revision).await {
@@ -58,69 +65,11 @@ pub async fn run(command: Command, root: clap::Command, revision: &'static str) 
         }
         Ok(None) => 0,
         Err(error) => {
+            telemetry::failed(telemetry, &error);
             output::print_error(&error, format);
             error.code.exit_status()
         }
     }
-}
-
-/// For a command line clap refused: when it asked for JSON (`--json`,
-/// `-o json`, `--output=json` or GRUND_OUTPUT=json) and names a client
-/// command, prints the refusal as `grund.cli.v1.ErrorOutput` and returns
-/// the exit status; `None` leaves the refusal to clap.
-pub fn usage_error(error: &clap::Error, args: &[String]) -> Option<i32> {
-    use clap::error::ErrorKind;
-    if matches!(
-        error.kind(),
-        ErrorKind::DisplayHelp
-            | ErrorKind::DisplayVersion
-            | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
-    ) {
-        return None;
-    }
-    let mut arguments = args.iter().skip(1);
-    let first = loop {
-        let argument = arguments.next()?;
-        if matches!(argument.as_str(), "--instance" | "--org") {
-            arguments.next()?;
-            continue;
-        }
-        if !argument.starts_with('-') {
-            break argument;
-        }
-    };
-    if !commands::CLIENT_NOUNS.contains(&first.as_str()) {
-        return None;
-    }
-    let wants_json = args.iter().enumerate().any(|(i, a)| {
-        a == "--json"
-            || a == "--output=json"
-            || a == "-ojson"
-            || ((a == "-o" || a == "--output") && args.get(i + 1).is_some_and(|v| v == "json"))
-    }) || std::env::var("GRUND_OUTPUT").is_ok_and(|v| v == "json");
-    if !wants_json {
-        return None;
-    }
-    let rendered = error.render().to_string();
-    let message = rendered
-        .lines()
-        .find(|l| !l.trim().is_empty())
-        .unwrap_or("the command line is not valid")
-        .trim_start_matches("error: ")
-        .to_string();
-    let usage = rendered
-        .lines()
-        .find(|l| l.starts_with("Usage:"))
-        .map(|l| l.trim_start_matches("Usage:").trim().to_string())
-        .unwrap_or_default();
-    let mut refusal = CliError::usage(message);
-    if !usage.is_empty() {
-        refusal = refusal.hint(format!(
-            "usage: {usage}; grund describe --json lists every command"
-        ));
-    }
-    output::print_error(&refusal, Format::Json);
-    Some(Code::Usage.exit_status())
 }
 
 /// The client commands, for a parser of their own (`grund mcp` parses each
@@ -149,48 +98,20 @@ impl Standalone {
         let matches = Self::root().try_get_matches_from(args)?;
         <Self as clap::FromArgMatches>::from_arg_matches(&matches)
     }
+
+    /// [`Standalone::parse_args`], recording the command on the
+    /// invocation's span.
+    pub fn parse_traced(
+        args: &[String],
+        telemetry: &telemetry::Telemetry,
+    ) -> Result<Self, clap::Error> {
+        let mut root = Self::root();
+        let matches = root.try_get_matches_from_mut(args)?;
+        telemetry::record(telemetry, &root, &matches);
+        <Self as clap::FromArgMatches>::from_arg_matches(&matches)
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use clap::Parser;
-
-    #[test]
-    fn standalone_targets_are_global_across_the_client_command_tree() {
-        for args in [
-            [
-                "grund",
-                "--instance",
-                "https://flag.invalid",
-                "--org",
-                "flag-org",
-                "app",
-                "list",
-            ],
-            [
-                "grund",
-                "app",
-                "--instance",
-                "https://flag.invalid",
-                "--org",
-                "flag-org",
-                "list",
-            ],
-            [
-                "grund",
-                "app",
-                "list",
-                "--instance",
-                "https://flag.invalid",
-                "--org",
-                "flag-org",
-            ],
-        ] {
-            let parsed = Standalone::try_parse_from(args).unwrap();
-            let target = parsed.command.global();
-            assert_eq!(target.instance.as_deref(), Some("https://flag.invalid"));
-            assert_eq!(target.org.as_deref(), Some("flag-org"));
-        }
-    }
-}
+#[path = "lib_tests.rs"]
+mod tests;
