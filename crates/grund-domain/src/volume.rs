@@ -3,7 +3,13 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+pub mod claim;
 mod fold;
+pub mod naming;
+pub mod resource;
+
+pub use naming::{default_name, valid_name};
+pub use resource::{Claim, Lifecycle, Reclaim, Unclaim};
 
 pub const VOLUME_CATEGORY: &str = "grund-volume";
 
@@ -110,6 +116,25 @@ pub enum VolumeEvent {
     LostVolumeAbandoned {
         abandoned_at: DateTime<Utc>,
     },
+    Named {
+        name: String,
+        named_at: DateTime<Utc>,
+    },
+    ReclaimSet {
+        reclaim: Reclaim,
+        set_at: DateTime<Utc>,
+    },
+    Claimed {
+        claim: Claim,
+        claimed_at: DateTime<Utc>,
+    },
+    Unclaimed {
+        reason: Unclaim,
+        unclaimed_at: DateTime<Utc>,
+    },
+    Freed {
+        freed_at: DateTime<Utc>,
+    },
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -144,6 +169,16 @@ pub struct Volume {
     /// app's ID, which never changes (grund-docs design/volumes.md §6.2).
     #[serde(default)]
     pub custody_app_id: Option<Uuid>,
+    #[serde(default)]
+    pub volume_name: Option<String>,
+    #[serde(default)]
+    pub reclaim: Reclaim,
+    #[serde(default)]
+    pub stack_id: Option<Uuid>,
+    #[serde(default)]
+    pub service: Option<String>,
+    #[serde(default)]
+    pub last_claim: Option<Claim>,
 }
 
 impl mire::Aggregate for Volume {
@@ -233,12 +268,17 @@ impl mire::Aggregate for Volume {
             }
             VolumeEvent::LostVolumeAbandoned { .. } => self.status = Some(VolumeStatus::Deleted),
             VolumeEvent::Deleted { .. } => self.status = Some(VolumeStatus::Deleted),
+            VolumeEvent::Named { .. }
+            | VolumeEvent::ReclaimSet { .. }
+            | VolumeEvent::Claimed { .. }
+            | VolumeEvent::Unclaimed { .. }
+            | VolumeEvent::Freed { .. } => self.apply_claim(event),
         }
     }
 }
 
 impl mire::Snapshot for Volume {
-    const SNAPSHOT_VERSION: i32 = 3;
+    const SNAPSHOT_VERSION: i32 = 4;
     const SNAPSHOT_FREQUENCY: i64 = 100;
 }
 
@@ -330,6 +370,25 @@ pub enum VolumeCommand {
     AbandonLost {
         at: DateTime<Utc>,
     },
+    Name {
+        name: String,
+        at: DateTime<Utc>,
+    },
+    SetReclaim {
+        reclaim: Reclaim,
+        at: DateTime<Utc>,
+    },
+    Claim {
+        claim: Claim,
+        at: DateTime<Utc>,
+    },
+    Unclaim {
+        reason: Unclaim,
+        at: DateTime<Utc>,
+    },
+    Free {
+        at: DateTime<Utc>,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -360,6 +419,14 @@ pub enum VolumeError {
     InvalidSize,
     #[error("lost volume cannot be mounted or reused; restore to a new app-owned identity")]
     Lost,
+    #[error("a volume name is a lowercase DNS label of at most 63 characters")]
+    InvalidName,
+    #[error("a volume's name never changes")]
+    Renamed,
+    #[error("volume is claimed by another service; remove it there first")]
+    Claimed,
+    #[error("a hosted volume can only be claimed by the app that created it for now")]
+    HostedCustody,
 }
 
 impl mire::Command for VolumeCommand {
@@ -385,6 +452,11 @@ impl mire::Command for VolumeCommand {
             return Err(VolumeError::Lost);
         }
         Ok(match self {
+            C::Name { name, at } => claim::name(state, name, at)?,
+            C::SetReclaim { reclaim, at } => claim::set_reclaim(state, reclaim, at)?,
+            C::Claim { claim, at } => claim::claim(state, claim, at)?,
+            C::Unclaim { reason, at } => claim::unclaim(state, reason, at),
+            C::Free { at } => claim::free(state, at)?,
             C::Request {
                 organisation_id,
                 app_id,
