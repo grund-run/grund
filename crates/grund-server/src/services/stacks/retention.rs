@@ -34,8 +34,7 @@ impl Stacks {
             delete_all,
         };
         for member in store::members(&mut **work.sql(), org, id).await? {
-            let service = (member.service.as_str(), member.app_id);
-            self.end_member(work, (org, id), service, now, ending)
+            self.delete_child(work, org, member.app_id, now, ending)
                 .await?;
         }
         Ok((!pruned).then_some(deadline))

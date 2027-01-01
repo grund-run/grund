@@ -1,9 +1,7 @@
 //! Services a stack no longer runs (grund-docs design/volumes.md §3): the
 //! member app is deleted, recoverable for the volume delete window, and its
 //! volumes follow their reclaim policy: `retain` ones are released until a
-//! release claims them again or an owner deletes them. Until the hosted
-//! backend keys on custody, a member claiming a retained hosted block keeps
-//! its stopped app instead.
+//! release claims them again or an owner deletes them.
 
 use super::*;
 use crate::services::volumes::reclaim::Ending;
@@ -25,8 +23,6 @@ impl Stacks {
         &self,
         work: &mut Work<'_>,
         org: Uuid,
-        id: Uuid,
-        service: &str,
         app_id: Uuid,
         now: DateTime<Utc>,
     ) -> Result<(), Error> {
@@ -37,31 +33,7 @@ impl Stacks {
             purge_after: now + window,
             delete_all: false,
         };
-        self.end_member(work, (org, id), (service, app_id), now, ending)
-            .await
-    }
-
-    pub(super) async fn end_member(
-        &self,
-        work: &mut Work<'_>,
-        (org, id): (Uuid, Uuid),
-        (service, app_id): (&str, Uuid),
-        now: DateTime<Utc>,
-        ending: Ending,
-    ) -> Result<(), Error> {
-        let keep = !ending.delete_all
-            && grund_store::stack_inventory::holds_hosted_block(&mut **work.sql(), org, app_id)
-                .await?;
-        if !keep {
-            return self.delete_child(work, org, app_id, now, ending).await;
-        }
-        store::gate(work.sql(), org, id, service, false, false, None).await?;
-        self.state
-            .volumes()
-            .end_claims_in(work, org, app_id, ending)
-            .await
-            .map_err(anyhow::Error::from)?;
-        Ok(())
+        self.delete_child(work, org, app_id, now, ending).await
     }
 
     /// An owner's purge of the orphans of stack `name`: `service`'s, or

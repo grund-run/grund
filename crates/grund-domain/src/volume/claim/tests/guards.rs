@@ -45,7 +45,7 @@ fn reclaim_changes_only_when_it_differs() {
 }
 
 #[test]
-fn a_hosted_block_is_claimed_only_by_its_custody_app_for_now() {
+fn a_hosted_block_is_claimed_by_another_app_and_keeps_its_custody() {
     let mut volume = requested();
     volume.size_gib = Some(1);
     volume.custody_app_id = Some(Uuid::from_u128(2));
@@ -61,9 +61,7 @@ fn a_hosted_block_is_claimed_only_by_its_custody_app_for_now() {
         claim: claim_of(app, "data"),
         at: at(),
     };
-    assert!(matches!(
-        claim(5).handle(&volume),
-        Err(VolumeError::HostedCustody)
-    ));
-    assert_eq!(decide(&mut volume, claim(2)).unwrap(), 1);
+    assert_eq!(decide(&mut volume, claim(5)).unwrap(), 1);
+    assert_eq!(volume.app_id, Some(Uuid::from_u128(5)));
+    assert_eq!(volume.custody_app_id, Some(Uuid::from_u128(2)));
 }

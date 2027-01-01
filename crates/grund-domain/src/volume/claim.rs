@@ -98,13 +98,6 @@ pub(super) fn set_reclaim(volume: &Volume, reclaim: Reclaim, at: DateTime<Utc>) 
 
 pub(super) fn claim(volume: &Volume, claim: Claim, at: DateTime<Utc>) -> Decision {
     ensure_usable(volume)?;
-    if volume.size_gib.is_some()
-        && volume
-            .custody_app_id
-            .is_some_and(|custody| custody != claim.app_id)
-    {
-        return Err(VolumeError::HostedCustody);
-    }
     match volume.claim() {
         Some(current) if current == claim => Ok(vec![]),
         Some(current) if current.app_id != claim.app_id => Err(VolumeError::Claimed),

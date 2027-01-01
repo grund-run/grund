@@ -171,8 +171,7 @@ impl Stacks {
                 store::gate(work.sql(), org, id, &name, false, true, Some(op.id)).await?;
                 op.step = Step::Stopping;
             } else if work.load_app(service.app_id).await?.replicas.is_empty() {
-                self.retire(&mut work, org, id, &name, service.app_id, now)
-                    .await?;
+                self.retire(&mut work, org, service.app_id, now).await?;
                 op.cursor += 1;
                 op.step = Step::Pending;
             }

@@ -426,8 +426,6 @@ pub enum VolumeError {
     Renamed,
     #[error("volume is claimed by another service; remove it there first")]
     Claimed,
-    #[error("a hosted volume can only be claimed by the app that created it for now")]
-    HostedCustody,
 }
 
 impl mire::Command for VolumeCommand {
