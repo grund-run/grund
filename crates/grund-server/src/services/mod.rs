@@ -48,6 +48,7 @@ pub mod stacks;
 pub mod terminators;
 pub mod tokens;
 pub mod verification;
+pub mod volume_attachment;
 pub mod volumes;
 
 pub use accounts::AccountsState;

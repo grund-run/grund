@@ -443,6 +443,8 @@ impl Stacks {
                 .service_ready(&mut work, service, number, now, true)
                 .await?
             {
+                self.end_dropped_mounts(&mut work, (org, id), &name, service)
+                    .await?;
                 op.cursor += 1;
                 op.step = Step::Pending;
                 work.stack(

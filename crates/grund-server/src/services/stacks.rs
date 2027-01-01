@@ -347,6 +347,19 @@ impl StacksState for State {
 }
 
 impl Stacks {
+    async fn end_dropped_mounts(
+        &self,
+        work: &mut Work<'_>,
+        (org, id): (Uuid, Uuid),
+        name: &str,
+        service: &grund_domain::stack::Service,
+    ) -> Result<(), Error> {
+        let specs = &service.release.spec.volumes;
+        let volumes = self.state.volumes();
+        let ended = volumes.end_dropped_in(work, (org, service.app_id), (id, name), specs);
+        Ok(ended.await.map_err(anyhow::Error::from)?)
+    }
+
     async fn require_hosted_access(
         &self,
         org: Uuid,

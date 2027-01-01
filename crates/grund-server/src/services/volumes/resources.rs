@@ -87,6 +87,15 @@ impl Volumes {
     }
 }
 
+/// The refusal for changing the attached volume `current`, naming its claim.
+pub fn claimed(current: &OrganisationVolume) -> VolumesError {
+    let holder = match (&current.stack_name, &current.claim_service) {
+        (Some(stack), Some(service)) => format!("service {service} of stack {stack}"),
+        _ => format!("app {}", current.app_name.as_deref().unwrap_or("unknown")),
+    };
+    VolumesError::Claimed { holder }
+}
+
 fn command(
     current: &OrganisationVolume,
     change: Change,
@@ -94,11 +103,7 @@ fn command(
     window: Duration,
 ) -> Result<VolumeCommand, VolumesError> {
     if matches!(change, Change::Free | Change::Delete) && current.lifecycle == "attached" {
-        let holder = match (&current.stack_name, &current.claim_service) {
-            (Some(stack), Some(service)) => format!("service {service} of stack {stack}"),
-            _ => format!("app {}", current.app_name.as_deref().unwrap_or("unknown")),
-        };
-        return Err(VolumesError::Claimed { holder });
+        return Err(claimed(current));
     }
     Ok(match change {
         Change::Free => VolumeCommand::Free { at },

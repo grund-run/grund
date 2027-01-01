@@ -10,6 +10,35 @@ pub struct Ending {
 }
 
 impl Volumes {
+    /// Ends the claims `service` of stack `stack` holds through `app` on
+    /// mounts `specs` no longer declares: dropping a mount from a running
+    /// service detaches its volume, which is released and never deleted
+    /// (grund-docs design/volumes.md §3). Called once the release without
+    /// the mount is live, so nothing writes the volume any more.
+    pub async fn end_dropped_in(
+        &self,
+        work: &mut Work<'_>,
+        (org, app): (Uuid, Uuid),
+        (stack, service): (Uuid, &str),
+        specs: &[VolumeSpec],
+    ) -> Result<(), VolumesError> {
+        let rows = volumes::app_volumes(&mut **work.sql(), org, app)
+            .await
+            .map_err(anyhow::Error::from)?;
+        let dropped = rows.into_iter().filter(|row| {
+            row.stack_id == Some(stack)
+                && row.service.as_deref() == Some(service)
+                && !specs.iter().any(|spec| spec.name == row.name)
+        });
+        for row in dropped {
+            let (reason, at) = (Unclaim::Detached, Utc::now());
+            work.volume(row.volume_id, VolumeCommand::Unclaim { reason, at })
+                .await
+                .map_err(volume_work)?;
+        }
+        Ok(())
+    }
+
     pub async fn end_claims_in(
         &self,
         work: &mut Work<'_>,
