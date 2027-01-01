@@ -13,7 +13,7 @@ use axum::{
 };
 use chrono::Utc;
 use grund_domain::{
-    machine::{Authority, TOKEN_TTL, TokenKind},
+    machine::{Authority, TOKEN_TTL},
     organisation::Role,
 };
 use grund_store::{agents::VmRow, machines::MachineRow, organisations::Membership};
@@ -775,10 +775,8 @@ pub async fn add(
     }
     let outcome = state
         .machines()
-        .mint(
-            TokenKind::Organisation,
-            Some(membership.organisation_id),
-            None,
+        .mint_own(
+            membership.organisation_id,
             form.name.trim(),
             0,
             session.account_id,
@@ -787,7 +785,8 @@ pub async fn add(
     let name = form.name.clone();
     let mut setup = None;
     let add_error = match outcome {
-        MintOutcome::Minted(minted) => {
+        None => crate::services::machines::NEEDS_PLAN.into(),
+        Some(MintOutcome::Minted(minted)) => {
             let origin = state.config.public_origin().serialized;
             let minutes = ((minted.expires_at - Utc::now()).num_seconds() + 59)
                 .div_euclid(60)
@@ -800,11 +799,11 @@ pub async fn add(
             });
             String::new()
         }
-        MintOutcome::Invalid(message) => message,
-        MintOutcome::TooMany => {
+        Some(MintOutcome::Invalid(message)) => message,
+        Some(MintOutcome::TooMany) => {
             "This organisation has 20 unused setup codes. Wait for some to expire.".into()
         }
-        MintOutcome::NotReturning | MintOutcome::NotFound => {
+        Some(MintOutcome::NotReturning | MintOutcome::NotFound) => {
             "grund could not make a setup code. Try again.".into()
         }
     };

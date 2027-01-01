@@ -6,7 +6,6 @@ fn authoritative_entitlement_preserves_denial_and_unsigned_limit_boundaries() {
         decode_hosted_entitlement(&serde_json::json!({"hostedEntitlement": {}})),
         Some(HostedEntitlement {
             enabled: false,
-            provisional: false,
             max_machines: 0,
             max_vcpus: 0,
             max_memory_mib: 0
@@ -14,7 +13,6 @@ fn authoritative_entitlement_preserves_denial_and_unsigned_limit_boundaries() {
     );
     let expected = HostedEntitlement {
         enabled: true,
-        provisional: false,
         max_machines: 1,
         max_vcpus: 2,
         max_memory_mib: 4096,
@@ -29,7 +27,6 @@ fn authoritative_entitlement_preserves_denial_and_unsigned_limit_boundaries() {
     }
     for malformed in [
         serde_json::json!({"enabled":"true"}),
-        serde_json::json!({"provisional":"true"}),
         serde_json::json!({"maxMachines":4294967296_u64}),
         serde_json::json!({"maxVcpus":-1}),
         serde_json::json!({"maxMemoryMib":"18446744073709551616"}),
@@ -76,7 +73,6 @@ async fn remote_absence_and_outage_never_become_the_unconfigured_allowance() {
             }}),
             Some(HostedEntitlement {
                 enabled: false,
-                provisional: false,
                 max_machines: 0,
                 max_vcpus: 0,
                 max_memory_mib: 0,

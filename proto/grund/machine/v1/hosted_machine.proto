@@ -64,7 +64,7 @@ message CreateHostedMachineRequest {
   string region = 4;
   string idempotency_key = 5;
   // Purchased rental UUID; binds this request exactly once to that size.
-  // Empty is allowed only by the operator provisional admission policy.
+  // Empty admits the machine through the organisation's billing subscription.
   string rental_id = 6;
 }
 message CreateHostedMachineResponse {

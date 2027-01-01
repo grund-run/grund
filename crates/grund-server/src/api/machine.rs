@@ -5,9 +5,7 @@ use buffa::{EnumValue, MessageField};
 use buffa_types::google::protobuf::Timestamp;
 use chrono::{DateTime, Utc};
 use connectrpc::{ConnectError, RequestContext, Response, ServiceRequest, ServiceResult};
-use grund_domain::machine::{
-    Authority, NetworkPort, PortsError, TokenKind, Transport, declared_ports,
-};
+use grund_domain::machine::{Authority, NetworkPort, PortsError, Transport, declared_ports};
 use grund_proto::grund::{
     agent::v1 as agent,
     machine::v1::{
@@ -629,20 +627,25 @@ impl MachineService for MachineApi {
         let membership = self
             .member(&caller, request.organisation, Access::Manage)
             .await?;
-        let minted = minted(
-            self.state
-                .machines()
-                .mint(
-                    TokenKind::Organisation,
-                    Some(membership.organisation_id),
-                    None,
-                    request.name,
-                    request.ttl_seconds,
-                    caller.account_id,
-                )
-                .await
-                .map_err(internal)?,
-        )?;
+        let minted = match self
+            .state
+            .machines()
+            .mint_own(
+                membership.organisation_id,
+                request.name,
+                request.ttl_seconds,
+                caller.account_id,
+            )
+            .await
+            .map_err(internal)?
+        {
+            Some(outcome) => minted(outcome)?,
+            None => {
+                return Err(ConnectError::failed_precondition(
+                    crate::services::machines::NEEDS_PLAN,
+                ));
+            }
+        };
         Response::ok(CreateJoinTokenResponse {
             install_command: crate::services::machines::install_command(
                 &self.state.config,

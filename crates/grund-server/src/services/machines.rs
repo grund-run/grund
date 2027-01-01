@@ -1,6 +1,10 @@
 //! Registration, enrollment, signed leases, and machine pool transitions.
 //! Provider-specific provisioning and hosted orders belong to extensions.
 
+pub mod own;
+
+pub use own::NEEDS_PLAN;
+
 use buffa::Message;
 use chrono::{DateTime, Duration, Utc};
 use ed25519_dalek::{Signature, VerifyingKey};

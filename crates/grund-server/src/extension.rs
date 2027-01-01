@@ -1,9 +1,11 @@
 //! Optional features attach routes, services and capacity providers through
 //! this seam without changing the open core's behavior.
 
+pub mod types;
+pub mod work;
+
 use std::{future::Future, pin::Pin, sync::Arc};
 
-use notmad::{Component, ComponentInfo, MadError};
 use tokio_util::sync::CancellationToken;
 
 use chrono::{DateTime, Utc};
@@ -23,44 +25,11 @@ use crate::{
 };
 use sqlx::{PgConnection, PgPool};
 
-/// Machine return intents and whether their app writers are physically detached.
-pub type AppDrainReceipts = Vec<(Uuid, bool)>;
-
-/// A way to sign in that an extension offers on the sign-in page.
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct LoginProvider {
-    pub id: String,
-    pub name: String,
-    pub icon: &'static str,
-}
-
-/// An additional way to add a machine, shown only when an extension allows it.
-pub struct MachineAddOption {
-    pub title: &'static str,
-    pub href: String,
-}
-/// An extension-owned machine visible in an organisation's machine list.
-pub struct ExternalMachine {
-    pub id: Uuid,
-    pub machine_id: Option<Uuid>,
-    pub name: String,
-    pub state: String,
-    pub remove_href: String,
-    /// A safe OS label for externally provisioned machines; physical host identity stays hidden.
-    pub os: Option<&'static str>,
-}
-
-/// An extension's durable capacity refusal or wait, without provider details.
-pub struct CapacityWaiting {
-    pub reason: String,
-    pub message: String,
-}
-
-/// A virtual machine's public ID, physical machine ID and lease timestamp.
-pub type VmAlias = (Uuid, Uuid, DateTime<Utc>);
-
-/// Long-running work owned by an extension.
-pub type ExtensionWorker = Pin<Box<dyn Future<Output = Result<(), MadError>> + Send>>;
+pub use types::{
+    AppDrainReceipts, CapacityWaiting, ExtensionWorker, ExternalMachine, LoginProvider,
+    MachineAddOption, VmAlias,
+};
+pub use work::ExtensionWork;
 
 /// A feature built outside the core.
 pub trait Extension: Send + Sync + 'static {
@@ -129,6 +98,18 @@ pub trait Extension: Send + Sync + 'static {
         _email_normalized: &'a str,
     ) -> Pin<Box<dyn Future<Output = anyhow::Result<bool>> + Send + 'a>> {
         Box::pin(async { Ok(false) })
+    }
+    /// Whether this organisation may mint a new own-machine setup code. A
+    /// refusal only blocks new enrolments: enrolled machines, their reconnects
+    /// and running workloads never depend on this answer, and hosted or pool
+    /// machines do not pass through it.
+    fn own_machine_enrolment<'a>(
+        &'a self,
+        _state: &'a State,
+        _connection: &'a mut PgConnection,
+        _organisation_id: Uuid,
+    ) -> Pin<Box<dyn Future<Output = anyhow::Result<bool>> + Send + 'a>> {
+        Box::pin(async { Ok(true) })
     }
     /// The organisation allowed to operate extension-owned infrastructure.
     fn operator_organisation<'a>(
@@ -275,29 +256,5 @@ pub trait Extension: Send + Sync + 'static {
         Vec::new()
     }
 }
-/// Runs all extension workers under the same shutdown lifecycle as the core.
-pub struct ExtensionWork(pub State);
-
-impl Component for ExtensionWork {
-    fn info(&self) -> ComponentInfo {
-        "grund/extensions".into()
-    }
-
-    async fn run(&self, cancellation: CancellationToken) -> Result<(), MadError> {
-        let work: Vec<_> = self
-            .0
-            .extensions
-            .iter()
-            .filter_map(|extension| extension.worker(self.0.clone(), cancellation.clone()))
-            .collect();
-        if work.is_empty() {
-            cancellation.cancelled().await;
-            return Ok(());
-        }
-        futures_util::future::try_join_all(work).await?;
-        Ok(())
-    }
-}
-
 /// The extensions this binary was built with.
 pub type Extensions = Arc<Vec<Arc<dyn Extension>>>;

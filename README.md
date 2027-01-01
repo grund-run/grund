@@ -473,7 +473,7 @@ is queued or sent. See [.env.example](.env.example).
   financial work is retained superseded, never forwarded to the new ledger;
   turning billing off holds pending financial work rather than discarding it.
   Upgrade every sender before switching epochs. Customer checkout, payment
-  portal, complimentary grants, machine usage and hourly metering are not
+  portal, discounts, machine usage and hourly metering are not
   part of the public build.
   `GRUND_BILLING_MODE` is `off` without that service and defaults to
   `sandbox` when it is configured; live mode requires `live` explicitly.

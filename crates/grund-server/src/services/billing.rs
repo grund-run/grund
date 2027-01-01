@@ -87,7 +87,6 @@ pub struct AccountDetails {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HostedEntitlement {
     pub enabled: bool,
-    pub provisional: bool,
     pub max_machines: u32,
     pub max_vcpus: u32,
     pub max_memory_mib: u64,
@@ -599,7 +598,6 @@ fn decode_hosted_entitlement(account: &serde_json::Value) -> Option<HostedEntitl
     };
     Some(HostedEntitlement {
         enabled: flag("enabled")?,
-        provisional: flag("provisional")?,
         max_machines: u32::try_from(number("maxMachines")?).ok()?,
         max_vcpus: u32::try_from(number("maxVcpus")?).ok()?,
         max_memory_mib: number("maxMemoryMib")?,

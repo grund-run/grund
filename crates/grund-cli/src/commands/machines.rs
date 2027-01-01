@@ -2,6 +2,8 @@
 //! `grund.machine.v1.MachineService`. A machine is named by its name or
 //! its id.
 
+pub mod allowance;
+
 use chrono::{DateTime, Utc};
 use clap::Subcommand;
 use serde_json::{Value, json};
@@ -320,16 +322,7 @@ pub async fn run(ctx: &Ctx, action: MachinesAction) -> CliResult<Output> {
             .render(Format::Text);
             let allowance = &answer["allowance"];
             let usage = &answer["usage"];
-            let source = match allowance["source"].as_str() {
-                Some("billing_pending") => "Billing pending",
-                Some("waiting_for_billing") => "Waiting for billing",
-                Some("allowance_disabled") => {
-                    "Hosted machines are turned off for this organisation"
-                }
-                Some("needs_plan") => "Needs a plan",
-                Some("rental") => "Purchased rental allowance",
-                _ => "Not available",
-            };
+            let source = allowance::allowance_label(allowance["source"].as_str());
             let waiting = match answer["waitingReason"].as_str() {
                 Some("trial_capacity_full") => "Hosted capacity for trial organisations is full.\n",
                 _ => "",

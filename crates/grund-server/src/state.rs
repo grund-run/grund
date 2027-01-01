@@ -65,6 +65,23 @@ impl State {
         }
         Ok(false)
     }
+    /// A new own-machine setup code needs every installed extension's consent.
+    /// Without extensions, own machines are always admitted.
+    pub async fn own_machine_enrolment(&self, organisation_id: uuid::Uuid) -> anyhow::Result<bool> {
+        if self.extensions.is_empty() {
+            return Ok(true);
+        }
+        let mut connection = self.pool.acquire().await?;
+        for extension in self.extensions.iter() {
+            if !extension
+                .own_machine_enrolment(self, &mut connection, organisation_id)
+                .await?
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
     /// The organisation that operates extension-owned infrastructure, when present.
     pub async fn operator_organisation(&self) -> anyhow::Result<Option<uuid::Uuid>> {
         for extension in self.extensions.iter() {
