@@ -19,6 +19,10 @@ service VolumeService {
   // the configured window (seven days by default), then erasure waits for
   // its machine's acknowledgement. Existing host paths are never erased.
   rpc DeleteVolume(DeleteVolumeRequest) returns (DeleteVolumeResponse);
+  // A released volume forgets its last claim and becomes available.
+  rpc FreeVolume(FreeVolumeRequest) returns (FreeVolumeResponse);
+  // Sets whether a volume is kept (retain) or deleted when its claim ends.
+  rpc SetVolumeReclaim(SetVolumeReclaimRequest) returns (SetVolumeReclaimResponse);
   // Owner-only. Restores the same pending volume before its purge deadline,
   // with optimistic concurrency; unrelated backup restores are separate.
   rpc RestoreVolume(RestoreVolumeRequest) returns (RestoreVolumeResponse);
@@ -72,10 +76,24 @@ message Volume {
   google.protobuf.Timestamp lost_at = 17;
   string lost_snapshot_id = 18;
   bool empty_replacement_accepted = 19;
+  // The organisation-unique name; `name` is where its claim mounts it.
+  string volume_name = 20;
+  // retain or delete: what happens to the volume when its claim ends.
+  string reclaim = 21;
+  // available, attached, released or deleting; set in organisation views.
+  string lifecycle = 22;
+  // The app, and its stack and service, that claim the volume, or last
+  // claimed it while released; set in organisation views.
+  string app = 23;
+  string stack = 24;
+  string service = 25;
 }
-message ListVolumesRequest { string organisation = 1; string app = 2; }
+// With an empty app, every volume of the organisation, narrowed by lifecycle
+// and stack when set.
+message ListVolumesRequest { string organisation = 1; string app = 2; string lifecycle = 3; string stack = 4; }
 message ListVolumesResponse { repeated Volume volumes = 1; }
-message GetVolumeRequest { string organisation = 1; string app = 2; string volume_id = 3; }
+// With an empty app, the organisation's volume named `volume`.
+message GetVolumeRequest { string organisation = 1; string app = 2; string volume_id = 3; string volume = 4; }
 message GetVolumeResponse { Volume volume = 1; }
 message GetVolumeStatusRequest { string organisation = 1; string app = 2; string volume_id = 3; }
 message GetVolumeStatusResponse { Volume volume = 1; }
@@ -104,10 +122,16 @@ message AttachVolumeRequest {
 message AttachVolumeResponse { Volume volume = 1; }
 message DetachVolumeRequest { string organisation = 1; string app = 2; string volume_id = 3; int64 expected_version = 4; }
 message DetachVolumeResponse { Volume volume = 1; }
-message DeleteVolumeRequest { string organisation = 1; string app = 2; string volume_id = 3; int64 expected_version = 4; }
+// With an empty app, the organisation's volume named `volume`, which nothing may claim.
+message DeleteVolumeRequest { string organisation = 1; string app = 2; string volume_id = 3; int64 expected_version = 4; string volume = 5; }
 message DeleteVolumeResponse { Volume volume = 1; }
-message RestoreVolumeRequest { string organisation = 1; string app = 2; string volume_id = 3; int64 expected_version = 4; }
+// With an empty app, the organisation's volume named `volume`.
+message RestoreVolumeRequest { string organisation = 1; string app = 2; string volume_id = 3; int64 expected_version = 4; string volume = 5; }
 message RestoreVolumeResponse { Volume volume = 1; }
+message FreeVolumeRequest { string organisation = 1; string volume = 2; int64 expected_version = 3; }
+message FreeVolumeResponse { Volume volume = 1; }
+message SetVolumeReclaimRequest { string organisation = 1; string volume = 2; string reclaim = 3; int64 expected_version = 4; }
+message SetVolumeReclaimResponse { Volume volume = 1; }
 message AcceptEmptyLostVolumeRequest {
   string organisation = 1;
   string app = 2;

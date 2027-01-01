@@ -80,6 +80,8 @@ pub(super) fn message(row: &VolumeRow) -> proto::Volume {
         lost_at: row.lost_at.map(timestamp).unwrap_or_default(),
         lost_snapshot_id: row.lost_snapshot_id.clone().unwrap_or_default(),
         empty_replacement_accepted: row.empty_replacement_accepted,
+        volume_name: row.volume_name.clone().unwrap_or_default(),
+        reclaim: row.reclaim.clone(),
         ..Default::default()
     }
 }
@@ -96,3 +98,6 @@ pub(super) fn destination(view: BackupView) -> proto::BackupDestination {
         ..Default::default()
     }
 }
+
+#[cfg(test)]
+mod tests;

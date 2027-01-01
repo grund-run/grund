@@ -539,6 +539,14 @@ pub const AUTHORIZATION: &[(&str, Requirement)] = &[
         Requirement::SessionOrFullToken,
     ),
     (
+        "/grund.volume.v1.VolumeService/FreeVolume",
+        Requirement::SessionOrFullToken,
+    ),
+    (
+        "/grund.volume.v1.VolumeService/SetVolumeReclaim",
+        Requirement::SessionOrFullToken,
+    ),
+    (
         "/grund.volume.v1.VolumeService/AcceptEmptyLostVolume",
         Requirement::SessionOrFullToken,
     ),
@@ -2082,6 +2090,12 @@ mod tests {
         unused_volume_method!(attach_volume, AttachVolumeRequest, AttachVolumeResponse);
         unused_volume_method!(detach_volume, DetachVolumeRequest, DetachVolumeResponse);
         unused_volume_method!(delete_volume, DeleteVolumeRequest, DeleteVolumeResponse);
+        unused_volume_method!(free_volume, FreeVolumeRequest, FreeVolumeResponse);
+        unused_volume_method!(
+            set_volume_reclaim,
+            SetVolumeReclaimRequest,
+            SetVolumeReclaimResponse
+        );
         unused_volume_method!(restore_volume, RestoreVolumeRequest, RestoreVolumeResponse);
         unused_volume_method!(
             accept_empty_lost_volume,

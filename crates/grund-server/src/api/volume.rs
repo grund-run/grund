@@ -3,10 +3,7 @@
 //! window. Foreign ids are not_found.
 use crate::{
     api::{Principal, principal},
-    services::{
-        BackupsState, OrganisationsState, VolumesState,
-        volumes::{Operation, VolumesError},
-    },
+    services::{BackupsState, OrganisationsState, VolumesState, volumes::Operation},
     state::State,
 };
 use buffa::{Message, MessageField, MessageView};
@@ -16,13 +13,13 @@ use grund_proto::grund::volume::v1::{
     self as proto, AcceptEmptyLostVolumeRequest, AcceptEmptyLostVolumeResponse,
     AttachVolumeRequest, AttachVolumeResponse, CreateVolumeRequest, CreateVolumeResponse,
     DeleteVolumeRequest, DeleteVolumeResponse, DetachVolumeRequest, DetachVolumeResponse,
-    ExportBackupKeyRequest, ExportBackupKeyResponse, GetBackupDestinationRequest,
-    GetBackupDestinationResponse, GetVolumeRequest, GetVolumeResponse, GetVolumeStatusRequest,
-    GetVolumeStatusResponse, ListRecoveryPointsRequest, ListRecoveryPointsResponse,
-    ListVolumesRequest, ListVolumesResponse, PurgeVolumeNowRequest, PurgeVolumeNowResponse,
-    RestoreRecoveryPointRequest, RestoreRecoveryPointResponse, RestoreVolumeRequest,
-    RestoreVolumeResponse, SetBackupDestinationRequest, SetBackupDestinationResponse,
-    VolumeService,
+    ExportBackupKeyRequest, ExportBackupKeyResponse, FreeVolumeRequest, FreeVolumeResponse,
+    GetBackupDestinationRequest, GetBackupDestinationResponse, GetVolumeRequest, GetVolumeResponse,
+    GetVolumeStatusRequest, GetVolumeStatusResponse, ListRecoveryPointsRequest,
+    ListRecoveryPointsResponse, ListVolumesRequest, ListVolumesResponse, PurgeVolumeNowRequest,
+    PurgeVolumeNowResponse, RestoreRecoveryPointRequest, RestoreRecoveryPointResponse,
+    RestoreVolumeRequest, RestoreVolumeResponse, SetBackupDestinationRequest,
+    SetBackupDestinationResponse, SetVolumeReclaimRequest, SetVolumeReclaimResponse, VolumeService,
 };
 use grund_store::{apps, organisations::Membership};
 use ring::digest;
@@ -30,6 +27,7 @@ use uuid::Uuid;
 
 mod convert;
 mod cursor;
+mod resources;
 
 use convert::{backup_failed, destination, failed, message, timestamp};
 use cursor::{decode_cursor, encode_cursor};
@@ -140,6 +138,9 @@ impl VolumeService for VolumeApi {
         ctx: RequestContext,
         request: ServiceRequest<'_, ListVolumesRequest>,
     ) -> ServiceResult<ListVolumesResponse> {
+        if request.app.is_empty() {
+            return resources::list(self, &ctx, owned(&*request)?).await;
+        }
         let caller = principal(&ctx)?;
         let (org, app) = self
             .app(&caller, request.organisation, request.app, Access::Read)
@@ -155,6 +156,9 @@ impl VolumeService for VolumeApi {
         ctx: RequestContext,
         request: ServiceRequest<'_, GetVolumeRequest>,
     ) -> ServiceResult<GetVolumeResponse> {
+        if request.app.is_empty() {
+            return resources::get(self, &ctx, owned(&*request)?).await;
+        }
         let caller = principal(&ctx)?;
         let (org, app) = self
             .app(&caller, request.organisation, request.app, Access::Read)
@@ -297,6 +301,9 @@ impl VolumeService for VolumeApi {
         ctx: RequestContext,
         request: ServiceRequest<'_, DeleteVolumeRequest>,
     ) -> ServiceResult<DeleteVolumeResponse> {
+        if request.app.is_empty() {
+            return resources::delete(self, &ctx, owned(&*request)?).await;
+        }
         let caller = principal(&ctx)?;
         let (org, app) = self
             .app(&caller, request.organisation, request.app, Access::Manage)
@@ -324,6 +331,9 @@ impl VolumeService for VolumeApi {
         ctx: RequestContext,
         request: ServiceRequest<'_, RestoreVolumeRequest>,
     ) -> ServiceResult<RestoreVolumeResponse> {
+        if request.app.is_empty() {
+            return resources::restore(self, &ctx, owned(&*request)?).await;
+        }
         let caller = principal(&ctx)?;
         let (org, app) = self
             .app(&caller, request.organisation, request.app, Access::Owner)
@@ -344,6 +354,20 @@ impl VolumeService for VolumeApi {
             volume: MessageField::from(message(&row)),
             ..Default::default()
         })
+    }
+    async fn free_volume(
+        &self,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, FreeVolumeRequest>,
+    ) -> ServiceResult<FreeVolumeResponse> {
+        resources::free(self, &ctx, owned(&*request)?).await
+    }
+    async fn set_volume_reclaim(
+        &self,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, SetVolumeReclaimRequest>,
+    ) -> ServiceResult<SetVolumeReclaimResponse> {
+        resources::set_reclaim(self, &ctx, owned(&*request)?).await
     }
     async fn accept_empty_lost_volume(
         &self,
@@ -590,34 +614,5 @@ impl VolumeService for VolumeApi {
             repository_password,
             ..Default::default()
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn stack_ownership_refusals_are_typed_preconditions_with_the_owning_identity() {
-        let stack_id = Uuid::from_u128(42);
-        let error = failed(VolumesError::StackOwned { stack_id });
-        assert_eq!(error.code, connectrpc::ErrorCode::FailedPrecondition);
-        assert!(
-            error
-                .message
-                .as_deref()
-                .unwrap()
-                .contains(&stack_id.to_string())
-        );
-        let expected = connectrpc::ErrorDetail::from_message(
-            "grund.app.v1.ErrorReason",
-            &grund_proto::grund::app::v1::ErrorReason {
-                reason: "stack_owned".into(),
-                ..Default::default()
-            },
-        );
-        assert_eq!(error.details.len(), 1);
-        assert_eq!(error.details[0].type_url, expected.type_url);
-        assert_eq!(error.details[0].value, expected.value);
     }
 }
