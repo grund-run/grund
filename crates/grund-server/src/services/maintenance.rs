@@ -56,6 +56,9 @@ impl Component for Sweeper {
                         Ok(notifications) => tracing::debug!(notifications, "notification sweep done"),
                         Err(error) => tracing::warn!(error = %error, "notification sweep failed; retrying next tick"),
                     }
+                    if let Err(error) = self.state.volumes().adopt_names().await {
+                        tracing::warn!(error = %error, "volume naming failed; retrying next tick");
+                    }
                     if let Err(error) = self.state.entry().expire_migration_pauses().await {
                         tracing::warn!(error = %error, "migration pause expiry failed; retrying next tick");
                     }

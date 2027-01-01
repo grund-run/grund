@@ -58,4 +58,5 @@ mod stack_templates;
 mod stacks;
 mod tokens;
 mod traffic;
+mod volume_migration;
 mod volumes;

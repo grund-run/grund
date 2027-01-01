@@ -32,13 +32,19 @@ pub struct VolumeRow {
     /// The app Fleet and the hosted backend know this volume by; it never
     /// changes, while `app_id` follows the consumer.
     pub custody_app_id: Uuid,
+    pub volume_name: Option<String>,
+    pub reclaim: String,
+    pub claim_state: String,
+    pub stack_id: Option<Uuid>,
+    pub service: Option<String>,
 }
 
 macro_rules! select_volumes {
     ($where:literal) => {
-        concat!("SELECT organisation_id, app_id, volume_id, name, path, source, size_gib, backup, machine_id, slot, detachment_pending, status, lost_host_id, lost_host_name, lost_at, lost_snapshot_id, empty_replacement_accepted, measured_bytes, measured_at, created_at, deleted_at, purge_after, stream_version, custody_app_id FROM grund_volumes ", $where)
+        concat!("SELECT organisation_id, app_id, volume_id, name, path, source, size_gib, backup, machine_id, slot, detachment_pending, status, lost_host_id, lost_host_name, lost_at, lost_snapshot_id, empty_replacement_accepted, measured_bytes, measured_at, created_at, deleted_at, purge_after, stream_version, custody_app_id, volume_name, reclaim, claim_state, stack_id, service FROM grund_volumes ", $where)
     };
 }
+pub(crate) use select_volumes;
 
 pub async fn app_volumes(
     executor: impl PgExecutor<'_>,
@@ -337,6 +343,13 @@ pub async fn apply_volume(
         VolumeEvent::EmptyReplacementAccepted { .. } => {
             sqlx::query("UPDATE grund_volumes SET empty_replacement_accepted=true, stream_version=$2 WHERE volume_id=$1 AND stream_version<$2")
                 .bind(volume_id).bind(version).execute(&mut *conn).await?;
+        }
+        VolumeEvent::Named { .. }
+        | VolumeEvent::ReclaimSet { .. }
+        | VolumeEvent::Claimed { .. }
+        | VolumeEvent::Unclaimed { .. }
+        | VolumeEvent::Freed { .. } => {
+            crate::volume_claims::apply(volume_id, version, event, conn).await?;
         }
         VolumeEvent::LostVolumeAbandoned { abandoned_at } => {
             sqlx::query("UPDATE grund_volumes SET status='deleted', deleted_at=$2, stream_version=$3 WHERE volume_id=$1 AND lost_host_id IS NOT NULL AND stream_version<$3")

@@ -13,6 +13,8 @@ use grund_store::{
 use std::{future::Future, pin::Pin};
 use uuid::Uuid;
 
+mod names;
+
 #[derive(Debug, thiserror::Error)]
 pub enum VolumesError {
     #[error("no such volume of this app")]
