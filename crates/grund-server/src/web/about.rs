@@ -44,8 +44,8 @@ pub async fn about_page(AxumState(state): AxumState<State>, member: Member) -> P
                     .app_domain
                     .as_ref()
                     .filter(|domain| !domain.is_empty())
-                    .map_or_else(
-                        || std::borrow::Cow::Borrowed("None: apps answer only inside grund"),
+                    .map_or(
+                        std::borrow::Cow::Borrowed("None: apps answer only inside grund"),
                         |domain| {
                             std::borrow::Cow::Owned(format!(
                                 "<app>-{}.{}",

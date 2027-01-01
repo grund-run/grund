@@ -845,7 +845,7 @@ impl AppSettings {
                 field: format!("machines[{i}]"),
                 problem: e.to_string(),
             })?;
-            if !machines.contains(&name.as_str().to_string()) {
+            if !machines.iter().any(|known: &String| known == name.as_str()) {
                 machines.push(name.as_str().to_string());
             }
         }

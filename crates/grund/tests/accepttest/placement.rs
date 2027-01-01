@@ -121,7 +121,7 @@ async fn copies_spread_over_zones_and_leave_a_machine_taken_out_of_service_with_
     .await?;
     let on = running_on(&spread);
     anyhow::ensure!(
-        on.contains(&"b1".to_string()) && on.len() == 2,
+        on.iter().any(|machine| machine == "b1") && on.len() == 2,
         "zone b has a copy: {on:?}"
     );
     anyhow::ensure!(

@@ -125,11 +125,11 @@ fn journal() -> Journal {
 }
 fn committed_execution(runtime: &Firecracker) -> Journal {
     static NEXT_ADDRESS: AtomicU8 = AtomicU8::new(128);
-    let address = NEXT_ADDRESS
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |address| {
-            address.checked_add(1)
-        })
-        .expect("test VM address space exhausted");
+    let address = NEXT_ADDRESS.fetch_add(1, Ordering::Relaxed);
+    assert!(
+        (128..u8::MAX).contains(&address),
+        "test VM address space exhausted"
+    );
     runtime.reserve(&spec().id, &Shape::of(&spec())).unwrap();
     std::fs::create_dir_all(journal_dir(runtime, &spec().id)).unwrap();
     let dir = runtime.dir(&spec().id);

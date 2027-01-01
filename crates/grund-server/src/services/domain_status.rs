@@ -191,8 +191,8 @@ pub fn summarize<'a>(view: &'a DomainView, edge_target: Option<&'a str>) -> Setu
             .problem
             .as_deref()
             .filter(|problem| !problem.is_empty())
-            .map_or_else(
-                || Cow::Borrowed("Not working: the certificate could not be issued"),
+            .map_or(
+                Cow::Borrowed("Not working: the certificate could not be issued"),
                 |problem| Cow::Owned(format!("Not working: {problem}")),
             );
         (sentence, "danger", true, false)
