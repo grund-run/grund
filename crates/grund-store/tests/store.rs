@@ -28,7 +28,7 @@ fn name(prefix: &str) -> Username {
     .unwrap()
 }
 
-async fn register(events: &EventStore, username: &Username) -> Uuid {
+async fn registration<'a>(events: &'a EventStore, username: &Username) -> (Work<'a>, Uuid) {
     let account_id = Uuid::now_v7();
     let organisation_id = Uuid::now_v7();
     let mut work = Work::begin(events, Uuid::now_v7(), "test").await.unwrap();
@@ -54,6 +54,11 @@ async fn register(events: &EventStore, username: &Username) -> Uuid {
     )
     .await
     .unwrap();
+    (work, account_id)
+}
+
+async fn register(events: &EventStore, username: &Username) -> Uuid {
+    let (mut work, account_id) = registration(events, username).await;
     let email = format!("{username}@example.com");
     accounts::insert_email(work.sql(), account_id, &email, &email)
         .await
@@ -1081,7 +1086,18 @@ async fn migration_45_extends_the_existing_44_credential_ledger_without_rewritin
     baseline.run(&pool).await.unwrap();
     let events = EventStore::new(pool.clone());
     events.migrate().await.unwrap();
-    let actor = register(&events, &name("pre45")).await;
+    // Seed the address as schema 44 did, before the signup request table existed.
+    let username = name("pre45");
+    let (mut registration, actor) = registration(&events, &username).await;
+    sqlx::query(
+        "INSERT INTO grund_account_emails (account_id,email,email_normalized) VALUES ($1,$2,$2)",
+    )
+    .bind(actor)
+    .bind(format!("{username}@example.com"))
+    .execute(&mut **registration.sql())
+    .await
+    .unwrap();
+    registration.commit().await.unwrap();
     let org: Uuid =
         sqlx::query_scalar("SELECT organisation_id FROM grund_memberships WHERE account_id=$1")
             .bind(actor)
