@@ -540,7 +540,7 @@ impl Backups {
             return Err(BackupError::Conflict);
         }
         if let Some(size_gib) = source_row.size_gib {
-            let snapshot_id = hosted_restore::restorable(&source_row, app, snapshot_uuid)?;
+            let snapshot_id = hosted_restore::restorable(&source_row, snapshot_uuid)?;
             let backend = self.state.volume_backend().ok_or(BackupError::Ineligible)?;
             let spec = VolumeSpec {
                 name: name.to_owned(),
@@ -550,21 +550,8 @@ impl Backups {
                 backup: false,
                 ..Default::default()
             };
-            work.volume(
-                new_volume,
-                VolumeCommand::Request {
-                    organisation_id: org,
-                    app_id: app,
-                    name: spec.name.clone(),
-                    path: spec.path.clone(),
-                    source: None,
-                    backup: false,
-                    size_gib: spec.size_gib,
-                    at: Utc::now(),
-                },
-            )
-            .await
-            .map_err(|e| BackupError::Internal(e.into()))?;
+            let target = hosted_restore::target(app, &source_row, &spec, Utc::now());
+            hosted_restore::request(&mut work, new_volume, target).await?;
             self.state
                 .volumes()
                 .place_release_in(&mut work, org, app, machine, &[spec])
