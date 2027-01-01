@@ -43,6 +43,28 @@ async fn delete(
 }
 
 #[tokio::test]
+async fn a_service_claims_its_own_volume_by_its_default_name_and_never_a_missing_one()
+-> anyhow::Result<()> {
+    let Some(f) = Forest::start().await? else {
+        return Ok(());
+    };
+    let first = ship(&f, VOLUME, "r-1").await?;
+    let original = volume(&first, "db")?["volumeId"].clone();
+    let named = ship(&f, CLAIM, "r-2").await?;
+    ensure!(
+        volume(&named, "db")?["volumeId"] == original,
+        "ordered-db-data names the db service's volume: {named}"
+    );
+    let yaml = file("ordered", &[service(&f, "db", MISSING)]);
+    let body = release(yaml, "r-3", owner("shop", "r-3"));
+    let message = refused(&f, body, 400, "invalid_argument").await?;
+    ensure!(message.contains("no volume is named nowhere"), "{message}");
+    let after = settled(&f, "ordered").await?;
+    ensure!(after["version"] == named["version"], "{after}");
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_deleted_stack_releases_its_retained_volume_and_another_stack_claims_it_by_name()
 -> anyhow::Result<()> {
     let Some(f) = Forest::start().await? else {
@@ -72,8 +94,7 @@ async fn a_deleted_stack_releases_its_retained_volume_and_another_stack_claims_i
 }
 
 #[tokio::test]
-async fn a_release_may_not_make_a_retained_volume_deletable_or_claim_a_missing_one()
--> anyhow::Result<()> {
+async fn a_release_may_not_make_a_retained_volume_deletable() -> anyhow::Result<()> {
     let Some(f) = Forest::start().await? else {
         return Ok(());
     };
@@ -82,11 +103,6 @@ async fn a_release_may_not_make_a_retained_volume_deletable_or_claim_a_missing_o
     let body = release(yaml, "r-2", owner("shop", "r-2"));
     let message = refused(&f, body, 403, "permission_denied").await?;
     ensure!(message.contains("is retained"), "{message}");
-
-    let yaml = file("ordered", &[service(&f, "db", MISSING)]);
-    let body = release(yaml, "r-3", owner("shop", "r-3"));
-    let message = refused(&f, body, 400, "invalid_argument").await?;
-    ensure!(message.contains("no volume is named nowhere"), "{message}");
     let after = settled(&f, "ordered").await?;
     ensure!(after["version"] == first["version"], "{after}");
     Ok(())

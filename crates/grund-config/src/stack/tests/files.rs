@@ -64,3 +64,32 @@ fn duplicate_and_unknown_keys_and_service_public_flags_are_refused() {
             assert!(parse(&text).is_err(), "{text}");
         }
 }
+
+#[test]
+fn a_service_volume_names_requires_and_reclaims_the_volume_it_claims() {
+    let text = SIMPLE.replace(
+        "      image: nginx",
+        "      image: nginx\n      volumes:\n        data: {path: /data, name: shop-data, existing: true, reclaim: delete}",
+    );
+    let (spec, _, _) = parse(&text).unwrap().service("web", None).unwrap();
+    assert_eq!(spec.volumes[0].claim.as_deref(), Some("shop-data"));
+    assert!(spec.volumes[0].existing);
+    assert_eq!(
+        spec.volumes[0].reclaim,
+        Some(crate::app::spec::Reclaim::Delete)
+    );
+    let plain = SIMPLE.replace(
+        "      image: nginx",
+        "      image: nginx\n      volumes:\n        data: {path: /data}",
+    );
+    let (spec, _, _) = parse(&plain).unwrap().service("web", None).unwrap();
+    assert_eq!(
+        (
+            spec.volumes[0].claim.as_deref(),
+            spec.volumes[0].existing,
+            spec.volumes[0].reclaim
+        ),
+        (None, false, None)
+    );
+    assert!(parse(&text.replace("reclaim: delete", "reclaim: never")).is_err());
+}

@@ -107,3 +107,23 @@ fn a_template_data_volume_selection_preserves_the_canonical_mount_and_single_wri
         .spec;
     assert!(no_storage.service("storage", Some(catalogue)).is_err());
 }
+
+#[test]
+fn a_template_data_volume_may_name_require_and_reclaim_its_volume() {
+    let text = SIMPLE.replace(
+        "      image: nginx",
+        "      template: postgres\n      volumes:\n        data:\n          name: shop-db\n          existing: true\n          reclaim: delete",
+    );
+    let catalogue = file::parse_app("apps:\n  db:\n    image: postgres\n    resources: {memory: 1 GiB, cpu: 0.5}\n    volumes:\n      data: {path: /var/lib/postgresql/data}\n", "db").unwrap().spec;
+    let (spec, _, _) = parse(&text)
+        .unwrap()
+        .service("web", Some(catalogue))
+        .unwrap();
+    assert_eq!(spec.volumes[0].claim.as_deref(), Some("shop-db"));
+    assert!(spec.volumes[0].existing);
+    assert_eq!(
+        spec.volumes[0].reclaim,
+        Some(crate::app::spec::Reclaim::Delete)
+    );
+    assert_eq!(spec.volumes[0].path, "/var/lib/postgresql/data");
+}

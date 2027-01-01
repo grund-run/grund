@@ -10,6 +10,8 @@ use uuid::Uuid;
 use crate::volumes::VolumeRow;
 
 #[cfg(test)]
+mod released_tests;
+#[cfg(test)]
 mod tests;
 
 /// Projects the claim events of one volume stream.
