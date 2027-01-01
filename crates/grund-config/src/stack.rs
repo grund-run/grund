@@ -19,6 +19,7 @@ pub mod keep;
 mod public;
 
 pub mod settings;
+pub mod volume_edit;
 pub use settings::{TemplateSettings, WAL_KEEP_MIB};
 
 /// The largest raw stack file or serialized expanded stack, in bytes.
