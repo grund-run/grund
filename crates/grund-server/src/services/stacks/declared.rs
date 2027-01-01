@@ -42,6 +42,7 @@ pub(super) fn volume_refusal(service: &str, error: VolumesError) -> Error {
         | VolumesError::SourceChanged(_)
         | VolumesError::RestoreNotReady
         | VolumesError::Lost
+        | VolumesError::Claimed { .. }
         | VolumesError::MachineChanged => {
             invalid(format!("services.{service}.volumes"), error.to_string())
         }

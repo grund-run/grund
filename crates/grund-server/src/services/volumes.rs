@@ -16,6 +16,7 @@ use uuid::Uuid;
 pub mod claims;
 mod names;
 pub mod reclaim;
+pub mod resources;
 
 #[derive(Debug, thiserror::Error)]
 pub enum VolumesError {
@@ -45,6 +46,8 @@ pub enum VolumesError {
     NotPendingDeletion,
     #[error("this volume was lost; use a new app-owned identity")]
     Lost,
+    #[error("the volume is claimed by {holder}; remove it from that declaration first")]
+    Claimed { holder: String },
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }

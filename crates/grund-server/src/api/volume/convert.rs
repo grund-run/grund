@@ -32,7 +32,8 @@ pub(super) fn failed(error: VolumesError) -> ConnectError {
         | VolumesError::InvalidMachine
         | VolumesError::WriterPresent
         | VolumesError::RestoreNotReady
-        | VolumesError::Lost => ConnectError::failed_precondition(message),
+        | VolumesError::Lost
+        | VolumesError::Claimed { .. } => ConnectError::failed_precondition(message),
         VolumesError::Internal(cause) => {
             tracing::error!(error = %format!("{cause:#}"), "volume operation failed");
             ConnectError::internal("volume operation failed")
