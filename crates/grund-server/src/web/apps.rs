@@ -1418,6 +1418,7 @@ fn form_spec(
                 .then(|| form.volume_source.trim().to_string()),
             size_gib,
             backup: form.volume_backup == "on",
+            ..Default::default()
         });
     }
     Ok((

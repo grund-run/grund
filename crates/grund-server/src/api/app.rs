@@ -239,6 +239,7 @@ pub fn spec_input(spec: &proto::AppSpec) -> AppSpec {
                 source: (!v.source.is_empty()).then(|| v.source.clone()),
                 size_gib: (v.size_gib != 0).then_some(v.size_gib),
                 backup: v.backup,
+                ..Default::default()
             })
             .collect(),
     }
@@ -1381,6 +1382,7 @@ mod tests {
                     source: None,
                     size_gib: Some(42),
                     backup: false,
+                    ..Default::default()
                 },
                 VolumeSpec {
                     name: "cache".into(),
@@ -1388,6 +1390,7 @@ mod tests {
                     source: None,
                     size_gib: None,
                     backup: false,
+                    ..Default::default()
                 },
             ],
         };

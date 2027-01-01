@@ -525,12 +525,35 @@
           ],
           "description": "`daily` opts into daily backups (requires a configured destination).\nOmitted or `off` means no scheduled backups."
         },
+        "existing": {
+          "description": "`true` claims only a volume that already exists; a release never\ncreates it.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "The organisation volume to claim (a lowercase DNS label). Leave out\nto claim `<stack>-<service>-<key>`, or `<app>-<key>` for an app.",
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "path": {
           "description": "Absolute directory path in the container; paths must not overlap.",
           "maxLength": 4096,
           "minLength": 2,
           "pattern": "^/(?!\\.\\.?(/|$))[^/\\u0000-\\u001f]+(?:/(?!\\.\\.?(/|$))[^/\\u0000-\\u001f]+)*$",
           "type": "string"
+        },
+        "reclaim": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Reclaim"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`retain` (the default for a new volume) keeps the volume when this\nclaim ends; `delete` deletes it after the volume delete window."
         },
         "size_gib": {
           "description": "Hosted block volume capacity in GiB (1 to 4096). Leave out for an\nown-machine directory with no promised quota.",
@@ -632,6 +655,21 @@
             "$ref": "#/definitions/PublicTarget"
           },
           "type": "array"
+        }
+      ]
+    },
+    "Reclaim": {
+      "description": "What happens to a volume when its claim ends.",
+      "oneOf": [
+        {
+          "const": "retain",
+          "description": "Keep it, released, until an owner deletes it.",
+          "type": "string"
+        },
+        {
+          "const": "delete",
+          "description": "Delete it, recoverable for the volume delete window.",
+          "type": "string"
         }
       ]
     },
@@ -753,6 +791,20 @@
                       "enum": [
                         "off",
                         "daily"
+                      ],
+                      "type": "string"
+                    },
+                    "existing": {
+                      "type": "boolean"
+                    },
+                    "name": {
+                      "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+                      "type": "string"
+                    },
+                    "reclaim": {
+                      "enum": [
+                        "retain",
+                        "delete"
                       ],
                       "type": "string"
                     }
@@ -931,12 +983,35 @@
                 ],
                 "description": "`daily` opts into daily backups (requires a configured destination).\nOmitted or `off` means no scheduled backups."
               },
+              "existing": {
+                "description": "`true` claims only a volume that already exists; a release never\ncreates it.",
+                "type": "boolean"
+              },
+              "name": {
+                "description": "The organisation volume to claim (a lowercase DNS label). Leave out\nto claim `<stack>-<service>-<key>`, or `<app>-<key>` for an app.",
+                "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "path": {
                 "description": "Absolute directory path in the container; paths must not overlap.",
                 "maxLength": 4096,
                 "minLength": 2,
                 "pattern": "^/(?!\\.\\.?(/|$))[^/\\u0000-\\u001f]+(?:/(?!\\.\\.?(/|$))[^/\\u0000-\\u001f]+)*$",
                 "type": "string"
+              },
+              "reclaim": {
+                "anyOf": [
+                  {
+                    "$ref": "#/definitions/Reclaim"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "`retain` (the default for a new volume) keeps the volume when this\nclaim ends; `delete` deletes it after the volume delete window."
               },
               "size_gib": {
                 "description": "Hosted block volume capacity in GiB (1 to 4096). Leave out for an\nown-machine directory with no promised quota.",

@@ -289,7 +289,7 @@ impl JsonSchema for Service {
                     "properties": {
                         "data": {
                             "type": "object", "additionalProperties": false,
-                            "properties": {"backup": {"type": "string", "enum": ["off", "daily"]}}
+                            "properties": {"backup": {"type": "string", "enum": ["off", "daily"]}, "name": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"}, "existing": {"type": "boolean"}, "reclaim": {"type": "string", "enum": ["retain", "delete"]}}
                         }
                     }
                 }
@@ -457,7 +457,7 @@ impl Service {
                 {
                     return refuse(
                         format!("{field}.volumes.{key}"),
-                        "templates allow only volumes.data.backup as a policy overlay",
+                        "templates allow only volumes.data backup, name, existing and reclaim",
                     );
                 }
             }
@@ -611,6 +611,9 @@ impl Definition {
                     if let Some(backup) = overlay.backup {
                         volume.backup = Some(backup);
                     }
+                    volume.name.clone_from(&overlay.name);
+                    volume.existing = overlay.existing;
+                    volume.reclaim = overlay.reclaim;
                 }
                 if let Some(selected) = &service.data_volume {
                     let Some(volume) = app.volumes.shift_remove("data") else {

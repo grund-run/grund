@@ -341,6 +341,7 @@ impl VolumeService for VolumeApi {
                     source: (!request.source.is_empty()).then_some(request.source),
                     size_gib: (request.size_gib != 0).then_some(request.size_gib),
                     backup: request.backup,
+                    ..Default::default()
                 },
                 &request.idempotency_key,
                 hash.as_ref(),

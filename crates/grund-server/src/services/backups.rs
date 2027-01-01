@@ -659,6 +659,7 @@ impl Backups {
                 source: None,
                 size_gib: Some(size_gib as u64),
                 backup: false,
+                ..Default::default()
             };
             work.volume(
                 new_volume,

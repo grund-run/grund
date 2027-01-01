@@ -3,6 +3,7 @@
 //! validated with every default filled in: a value of these types that came
 //! out of `validate` is within every limit.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::labels::Labels;
@@ -300,9 +301,10 @@ impl Default for StopSpec {
     }
 }
 
-/// One app-owned volume. The name resolves within its app to the same volume
-/// across releases; removing a mount from a release never deletes the volume.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// One mount of a volume. It claims the organisation's volume named `claim`,
+/// or its default name, and creates it unless `existing` (grund-docs
+/// design/volumes.md §2); removing a mount never deletes a retained volume.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VolumeSpec {
     pub name: String,
@@ -317,6 +319,36 @@ pub struct VolumeSpec {
     /// Opt-in daily backup policy; false means no scheduled backups.
     #[serde(default)]
     pub backup: bool,
+    /// The organisation volume this mount claims; none claims its default name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim: Option<String>,
+    /// The claimed volume must already exist; a release never creates it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub existing: bool,
+    /// What happens to the volume when this claim ends; none keeps its policy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reclaim: Option<Reclaim>,
+}
+
+/// What happens to a volume when its claim ends.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Reclaim {
+    /// Keep it, released, until an owner deletes it.
+    #[default]
+    Retain,
+    /// Delete it, recoverable for the volume delete window.
+    Delete,
+}
+
+impl Reclaim {
+    /// The projection's and file's spelling.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Retain => "retain",
+            Self::Delete => "delete",
+        }
+    }
 }
 
 fn safe_volume_path(path: &str) -> bool {
@@ -1076,6 +1108,7 @@ mod tests {
             source: source.map(str::to_string),
             backup: false,
             size_gib: None,
+            ..Default::default()
         };
         for (volume, field) in [
             (mount("data", "data", None), "volumes[0].path"),
@@ -1121,6 +1154,7 @@ mod tests {
                 source: None,
                 size_gib: Some(8),
                 backup: false,
+                ..Default::default()
             })
             .collect();
         assert!(app.clone().validate().is_ok());
@@ -1130,6 +1164,7 @@ mod tests {
             source: None,
             size_gib: None,
             backup: false,
+            ..Default::default()
         });
         assert_eq!(app.clone().validate().unwrap_err().field, "volumes");
         app.volumes[4].size_gib = Some(8);

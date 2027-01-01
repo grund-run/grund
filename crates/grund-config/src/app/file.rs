@@ -237,6 +237,19 @@ pub struct FileVolume {
     /// Omitted or `off` means no scheduled backups.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup: Option<FileBackup>,
+    /// The organisation volume to claim (a lowercase DNS label). Leave out
+    /// to claim `<stack>-<service>-<key>`, or `<app>-<key>` for an app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("pattern" = "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"))]
+    pub name: Option<String>,
+    /// `true` claims only a volume that already exists; a release never
+    /// creates it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub existing: bool,
+    /// `retain` (the default for a new volume) keeps the volume when this
+    /// claim ends; `delete` deletes it after the volume delete window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reclaim: Option<crate::app::spec::Reclaim>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -581,6 +594,9 @@ pub(crate) fn normalize(name: &str, app: &FileApp) -> Result<Declared, SpecError
             source: volume.source.clone(),
             size_gib: volume.size_gib,
             backup: matches!(volume.backup, Some(FileBackup::Daily)),
+            claim: volume.name.clone(),
+            existing: volume.existing,
+            reclaim: volume.reclaim,
         })
         .collect();
     let spec = AppSpec {
@@ -793,6 +809,9 @@ pub(crate) fn file_app(spec: &AppSpec, settings: &AppSettings) -> FileApp {
                         source: v.source.clone(),
                         size_gib: v.size_gib,
                         backup: v.backup.then_some(FileBackup::Daily),
+                        name: v.claim.clone(),
+                        existing: v.existing,
+                        reclaim: v.reclaim,
                     },
                 )
             })
@@ -929,6 +948,7 @@ apps:
                     source: None,
                     size_gib: None,
                     backup: false,
+                    ..Default::default()
                 },
                 VolumeSpec {
                     name: "media".into(),
@@ -936,6 +956,7 @@ apps:
                     source: Some("/srv/photos".into()),
                     size_gib: None,
                     backup: true,
+                    ..Default::default()
                 },
             ]
         );

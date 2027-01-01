@@ -2984,6 +2984,7 @@ mod tests {
                     source: None,
                     backup: false,
                     size_gib: None,
+                    ..Default::default()
                 }]
             } else {
                 Vec::new()

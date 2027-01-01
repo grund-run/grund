@@ -385,6 +385,7 @@ impl Template {
                     source: None,
                     size_gib: None,
                     backup: false,
+                    ..Default::default()
                 })
                 .collect(),
             secrets: Vec::new(),
