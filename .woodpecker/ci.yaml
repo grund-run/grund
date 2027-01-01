@@ -286,8 +286,8 @@ steps:
           export GRUND_BUILD_TIME="$$(date -u '+%Y-%m-%d %H:%M UTC')"
         fi
       - cargo build --locked --release -p grund -p grund-guest
-      - if readelf -d target/release-build/release/grund | grep -q NEEDED; then echo "grund is dynamically linked; scratch cannot run it"; exit 1; fi
-      - if readelf -d target/release-build/release/grund-guest | grep -q NEEDED; then echo "grund-guest is dynamically linked; the guest has no libc"; exit 1; fi
+      - if readelf -d target/release-build/release/grund | grep NEEDED; then echo "grund is dynamically linked; scratch cannot run it"; exit 1; fi
+      - if readelf -d target/release-build/release/grund-guest | grep NEEDED; then echo "grund-guest is dynamically linked; the guest has no libc"; exit 1; fi
       # A compile cache must never ship another commit's build: the binary
       # has to carry this commit's revision (build.rs, /health/ready).
       - tr -c 0-9a-f "\n" < target/release-build/release/grund | grep -q "$${GRUND_REVISION}" || { echo "grund does not carry revision $${GRUND_REVISION}"; exit 1; }
