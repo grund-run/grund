@@ -5,15 +5,11 @@ use crate::{
     api::{Principal, principal},
     services::{
         BackupsState, OrganisationsState, VolumesState,
-        backups::{BackupError, BackupView},
         volumes::{Operation, VolumesError},
     },
     state::State,
 };
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use buffa::{Message, MessageField, MessageView};
-use buffa_types::google::protobuf::Timestamp;
-use chrono::{DateTime, Utc};
 use connectrpc::{ConnectError, RequestContext, Response, ServiceRequest, ServiceResult};
 use grund_config::app::spec::VolumeSpec;
 use grund_proto::grund::volume::v1::{
@@ -28,9 +24,15 @@ use grund_proto::grund::volume::v1::{
     RestoreVolumeResponse, SetBackupDestinationRequest, SetBackupDestinationResponse,
     VolumeService,
 };
-use grund_store::{apps, organisations::Membership, volumes::VolumeRow};
-use ring::{digest, hmac};
+use grund_store::{apps, organisations::Membership};
+use ring::digest;
 use uuid::Uuid;
+
+mod convert;
+mod cursor;
+
+use convert::{backup_failed, destination, failed, message, timestamp};
+use cursor::{decode_cursor, encode_cursor};
 
 pub struct VolumeApi {
     state: State,
@@ -126,126 +128,9 @@ fn key(key: &str) -> Result<(), ConnectError> {
     }
     Ok(())
 }
-fn failed(error: VolumesError) -> ConnectError {
-    let message = error.to_string();
-    match error {
-        VolumesError::NotFound => ConnectError::not_found(message),
-        VolumesError::StackOwned { .. } => ConnectError::failed_precondition(message).with_detail(
-            connectrpc::ErrorDetail::from_message(
-                "grund.app.v1.ErrorReason",
-                &grund_proto::grund::app::v1::ErrorReason {
-                    reason: "stack_owned".into(),
-                    ..Default::default()
-                },
-            ),
-        ),
-        VolumesError::Conflict => ConnectError::aborted(message),
-        VolumesError::NotPendingDeletion => ConnectError::failed_precondition(message),
-        VolumesError::Invalid(_) | VolumesError::SourceChanged(_) => {
-            ConnectError::invalid_argument(message)
-        }
-        VolumesError::MachineChanged
-        | VolumesError::InvalidMachine
-        | VolumesError::WriterPresent
-        | VolumesError::RestoreNotReady
-        | VolumesError::Lost => ConnectError::failed_precondition(message),
-        VolumesError::Internal(cause) => {
-            tracing::error!(error = %format!("{cause:#}"), "volume operation failed");
-            ConnectError::internal("volume operation failed")
-        }
-    }
-}
-fn backup_failed(error: BackupError) -> ConnectError {
-    let message = error.to_string();
-    match error {
-        BackupError::NotFound => ConnectError::not_found(message),
-        BackupError::Conflict => ConnectError::aborted(message),
-        BackupError::Ineligible => ConnectError::failed_precondition(message),
-        BackupError::Invalid(_) => ConnectError::invalid_argument(message),
-        BackupError::Internal(cause) => {
-            tracing::error!(error = %format!("{cause:#}"), "backup operation failed");
-            ConnectError::internal("backup operation failed")
-        }
-    }
-}
-fn timestamp<P: buffa::ProtoBox<Timestamp>>(at: DateTime<Utc>) -> MessageField<Timestamp, P> {
-    Timestamp::from_unix(at.timestamp(), at.timestamp_subsec_nanos() as i32).into()
-}
-fn message(row: &VolumeRow) -> proto::Volume {
-    proto::Volume {
-        volume_id: row.volume_id.to_string(),
-        app_id: row.app_id.to_string(),
-        name: row.name.clone(),
-        path: row.path.clone(),
-        source: row.source.clone().unwrap_or_default(),
-        backup: row.backup,
-        machine_id: row.machine_id.map_or_else(String::new, |id| id.to_string()),
-        status: row.status.clone(),
-        measured_bytes: row.measured_bytes.map(|n| n as u64),
-        measured_at: row.measured_at.map(timestamp).unwrap_or_default(),
-        purge_after: row.purge_after.map(timestamp).unwrap_or_default(),
-        version: row.stream_version,
-        size_gib: row
-            .size_gib
-            .map(|size| u64::try_from(size).expect("stored volume capacity is non-negative"))
-            .unwrap_or_default(),
-        lost_host_name: row.lost_host_name.clone().unwrap_or_default(),
-        lost_at: row.lost_at.map(timestamp).unwrap_or_default(),
-        lost_snapshot_id: row.lost_snapshot_id.clone().unwrap_or_default(),
-        empty_replacement_accepted: row.empty_replacement_accepted,
-        ..Default::default()
-    }
-}
-fn destination(view: BackupView) -> proto::BackupDestination {
-    proto::BackupDestination {
-        enabled: view.enabled,
-        endpoint: view.endpoint,
-        bucket: view.bucket,
-        retention_count: 7,
-        last_verified_at: view.last_verified.map(timestamp).unwrap_or_default(),
-        next_due_at: view.next_due.map(timestamp).unwrap_or_default(),
-        version: view.version,
-        last_error: view.last_error.unwrap_or_default(),
-        ..Default::default()
-    }
-}
 fn owned<'a, V: MessageView<'a>>(view: &V) -> Result<V::Owned, ConnectError> {
     view.to_owned_message()
         .map_err(|_| ConnectError::invalid_argument("request does not decode"))
-}
-
-fn cursor_key(state: &State) -> hmac::Key {
-    hmac::Key::new(hmac::HMAC_SHA256, &state.secret.derive("volume-page-token"))
-}
-fn encode_cursor(state: &State, org: Uuid, app: Uuid, volume: Uuid, snapshot: &str) -> String {
-    let mut payload = Vec::with_capacity(16 * 3 + snapshot.len() + 32);
-    payload.extend_from_slice(org.as_bytes());
-    payload.extend_from_slice(app.as_bytes());
-    payload.extend_from_slice(volume.as_bytes());
-    payload.extend_from_slice(snapshot.as_bytes());
-    payload.extend_from_slice(hmac::sign(&cursor_key(state), &payload).as_ref());
-    URL_SAFE_NO_PAD.encode(payload)
-}
-fn decode_cursor(
-    state: &State,
-    token: &str,
-    org: Uuid,
-    app: Uuid,
-    volume: Uuid,
-) -> Result<String, ConnectError> {
-    let bad = || ConnectError::invalid_argument("invalid page token");
-    let bytes = URL_SAFE_NO_PAD.decode(token).map_err(|_| bad())?;
-    if bytes.len() != 16 * 3 + 64 + 32
-        || bytes[..16] != *org.as_bytes()
-        || bytes[16..32] != *app.as_bytes()
-        || bytes[32..48] != *volume.as_bytes()
-    {
-        return Err(bad());
-    }
-    hmac::verify(&cursor_key(state), &bytes[..112], &bytes[112..]).map_err(|_| bad())?;
-    std::str::from_utf8(&bytes[48..112])
-        .map(str::to_owned)
-        .map_err(|_| bad())
 }
 
 #[allow(refining_impl_trait)]
@@ -583,7 +468,7 @@ impl VolumeService for VolumeApi {
             None
         } else {
             Some(decode_cursor(
-                &self.state,
+                &self.state.secret,
                 request.page_token,
                 org,
                 app,
@@ -610,7 +495,7 @@ impl VolumeService for VolumeApi {
         };
         let next_page_token = if points.len() > start + limit {
             encode_cursor(
-                &self.state,
+                &self.state.secret,
                 org,
                 app,
                 volume,
