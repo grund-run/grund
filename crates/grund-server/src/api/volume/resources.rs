@@ -10,8 +10,10 @@ use super::{
     convert::{failed, message},
 };
 mod changes;
+mod create;
 
 pub(super) use changes::{delete, free, restore, set_reclaim};
+pub(super) use create::create;
 
 use crate::{api::principal, services::VolumesState};
 

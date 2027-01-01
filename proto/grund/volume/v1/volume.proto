@@ -110,6 +110,12 @@ message CreateVolumeRequest {
   // 0 requests a legacy own-machine directory; 1 to 4096 GiB requests a
   // hosted block volume. An existing host-directory source cannot be sized.
   uint64 size_gib = 8;
+  // With an empty app, creates the organisation's volume named `volume` on
+  // its own machine `machine` (a name or ID), unclaimed, with `reclaim`
+  // retain (the default) or delete. `name`, `path` and `size_gib` are unused.
+  string volume = 9;
+  string machine = 10;
+  string reclaim = 11;
 }
 message CreateVolumeResponse { Volume volume = 1; }
 message AttachVolumeRequest {

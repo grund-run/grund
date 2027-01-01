@@ -212,6 +212,9 @@ impl VolumeService for VolumeApi {
     ) -> ServiceResult<CreateVolumeResponse> {
         let caller = principal(&ctx)?;
         key(request.idempotency_key)?;
+        if request.app.is_empty() {
+            return resources::create(self, &ctx, owned(&*request)?).await;
+        }
         let request: CreateVolumeRequest = owned(&*request)?;
         let hash = digest::digest(&digest::SHA256, &request.encode_to_vec());
         let (org, app) = self
