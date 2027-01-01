@@ -10,8 +10,8 @@ mod child;
 mod tests;
 
 pub use child::{
-    finished as process_finished, output, propagate, propagate_tokio, span as process_span, status,
-    std_output, std_status,
+    exec, finished as process_finished, output, propagate, propagate_tokio, span as process_span,
+    status, std_output, std_status,
 };
 pub use nospan::Telemetry;
 

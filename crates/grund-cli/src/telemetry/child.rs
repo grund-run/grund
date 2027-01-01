@@ -52,6 +52,10 @@ pub fn propagate(command: &mut std::process::Command) {
     nospan::propagate(command);
 }
 
+pub fn exec(command: &mut std::process::Command) -> io::Error {
+    nospan::exec(command)
+}
+
 pub fn propagate_tokio(command: &mut tokio::process::Command) {
     nospan::propagate(command.as_std_mut());
 }

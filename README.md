@@ -721,7 +721,8 @@ with child spans for each API call (named by its RPC, such as
 `grund.app.v1.AppService/ListApps`, with the HTTP status), each progress
 step, each release download (its public URL), and each child process (named
 by its executable, with its exit code). Child processes get `TRACEPARENT`, so
-instrumented tools nest below.
+instrumented tools nest below. `grund up` hands over to `grund-up`: its span
+ends, marked as exec'd, and `grund-up` continues the same trace.
 
 Recorded, redacted by default: the command path, the **names** of the flags
 given (`--org`, not its value), the exit code, a stable `error.type` (the

@@ -45,7 +45,7 @@ nostatus = { version = "=0.1.1", default-features = false }
 notmad = "0.14"
 # OpenTelemetry for the grund CLI: one span per invocation, off without
 # OTEL_* configuration. Not on crates.io; pinned to a release tag.
-nospan = { git = "https://github.com/kjuulh/nospan", tag = "rust/v0.1.0" }
+nospan = { git = "https://github.com/kjuulh/nospan", tag = "rust/v0.2.0", default-features = false, features = ["clap", "tracing", "tls-ring"] }
 opentelemetry = { version = "=0.33.0", default-features = false, features = ["trace"] }
 opentelemetry-otlp = { version = "=0.33.0", default-features = false, features = ["trace", "http-proto", "reqwest-client"] }
 opentelemetry-proto = { version = "=0.33.0", default-features = false, features = ["gen-tonic-messages", "logs", "metrics"] }

@@ -3,7 +3,7 @@
 //! it replaces itself with `grund-up up` and the arguments given (`GRUND_UP`
 //! names another binary), and that process speaks for itself.
 
-use std::{ffi::OsString, os::unix::process::CommandExt};
+use std::ffi::OsString;
 
 use clap::Args;
 
@@ -34,8 +34,7 @@ pub fn exec(ctx: &Ctx, args: UpArgs) -> CliError {
         command.arg("--json");
     }
     command.arg("up").args(&args.args);
-    crate::telemetry::propagate(&mut command);
-    let error = command.exec();
+    let error = crate::telemetry::exec(&mut command);
     if error.kind() == std::io::ErrorKind::NotFound {
         CliError::new(
             Code::Unavailable,
