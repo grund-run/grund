@@ -29,6 +29,7 @@ use grund_proto::grund::app::v1::{
 };
 use grund_store::{apps::ReleaseRow, organisations::Membership};
 
+use crate::services::deletion::{AppDeletion, Deletion};
 use crate::{
     api::{Principal, principal},
     services::{
@@ -1277,11 +1278,13 @@ impl AppService for AppApi {
         let purge_after = self
             .state
             .apps()
-            .delete(
-                caller.account_id,
-                membership.organisation_id,
-                request.name,
-                request.confirm_volume_count,
+            .delete_with(
+                AppDeletion {
+                    actor: caller.account_id,
+                    organisation_id: membership.organisation_id,
+                    name: request.name,
+                    confirm_volume_count: request.confirm_volume_count,
+                },
                 request.delete_volumes,
             )
             .await

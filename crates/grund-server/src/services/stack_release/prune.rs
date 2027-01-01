@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::ReleaseError;
+use crate::services::deletion::{Deletion, StackDeletion};
 use crate::{
     services::stacks::{Error, StacksState},
     state::State,
@@ -84,14 +85,13 @@ async fn delete(state: &State, prune: &Prune<'_>, held: &Held) -> Result<(), Rel
             .map_err(Error::from)?;
         let deleted = state
             .stacks()
-            .delete(
-                prune.actor,
-                prune.org,
-                &held.name,
-                Some(current.version),
-                &key,
-                false,
-            )
+            .delete(StackDeletion {
+                actor: prune.actor,
+                org: prune.org,
+                name: &held.name,
+                expected: Some(current.version),
+                request_key: &key,
+            })
             .await;
         let operation = deleted
             .as_ref()

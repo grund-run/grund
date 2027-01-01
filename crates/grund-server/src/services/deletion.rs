@@ -4,7 +4,10 @@
 
 use std::future::Future;
 
+use grund_domain::stack::Kind;
 use uuid::Uuid;
+
+use crate::services::stacks::{self, StackView, Stacks};
 
 /// What deleting an app names.
 pub struct AppDeletion<'a> {
@@ -47,3 +50,34 @@ pub trait Deletion: Sync {
 
 #[cfg(test)]
 mod tests;
+
+impl Deletion for Stacks {
+    type Target<'a> = StackDeletion<'a>;
+    type Done = StackView;
+    type Error = stacks::Error;
+
+    async fn delete_with(
+        &self,
+        target: Self::Target<'_>,
+        delete_volumes: bool,
+    ) -> Result<StackView, stacks::Error> {
+        let StackDeletion {
+            actor,
+            org,
+            name,
+            expected,
+            request_key,
+        } = target;
+        self.start(
+            actor,
+            org,
+            name,
+            Kind::Delete,
+            None,
+            None,
+            expected,
+            (request_key, delete_volumes),
+        )
+        .await
+    }
+}

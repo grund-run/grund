@@ -9,6 +9,7 @@
 #[cfg(test)]
 #[path = "apps_credentials_tests.rs"]
 pub(crate) mod credential_tests;
+mod delete;
 mod updates;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -2239,76 +2240,6 @@ impl Apps {
         name: &str,
     ) -> Result<Vec<grund_store::volumes::VolumeRow>, AppsError> {
         self.volumes(organisation_id, name).await
-    }
-
-    /// Deletes the app immediately from every signed machine document, but
-    /// retains its volumes and recovery points until the recorded deadline.
-    pub async fn delete(
-        &self,
-        actor: Uuid,
-        organisation_id: Uuid,
-        name: &str,
-        confirm_volume_count: Option<u32>,
-        delete_volumes: bool,
-    ) -> Result<DateTime<Utc>, AppsError> {
-        let row = self.live(organisation_id, name).await?;
-        let mut work = Work::begin(&self.state.events, Uuid::now_v7(), &actor.to_string()).await?;
-        domains::lock_hierarchy_policy(&mut **work.sql()).await?;
-        lock_app_domain_policy(work.sql(), row.app_id).await?;
-        let before = apps::app_machines(&mut **work.sql(), row.app_id).await?;
-        let app = work.load_app(row.app_id).await?;
-        if app.deleted || app.organisation_id != organisation_id {
-            return Err(AppsError::NotFound);
-        }
-        let owned =
-            grund_store::volumes::app_volumes(&mut **work.sql(), organisation_id, row.app_id)
-                .await?;
-        if !owned.is_empty() && confirm_volume_count != u32::try_from(owned.len()).ok() {
-            return Err(AppsError::VolumeConfirmationRequired {
-                actual: owned.len(),
-            });
-        }
-        let at: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut **work.sql())
-            .await?;
-        let purge_after = at
-            + chrono::Duration::from_std(self.state.config.volume_delete_window)
-                .map_err(anyhow::Error::from)?;
-        work.app(
-            row.app_id,
-            AppCommand::Delete {
-                actor,
-                at,
-                purge_after,
-            },
-        )
-        .await?;
-        let volume_machines = self
-            .state
-            .volumes()
-            .end_claims_in(
-                &mut work,
-                organisation_id,
-                row.app_id,
-                crate::services::volumes::reclaim::Ending {
-                    reason: grund_domain::volume::Unclaim::AppDeleted,
-                    purge_after,
-                    delete_all: delete_volumes,
-                },
-            )
-            .await?;
-        sqlx::query("DELETE FROM grund_volume_backup_attempts WHERE organisation_id = $1 AND app_id = $2 AND status IN ('pending','leased')")
-            .bind(organisation_id).bind(row.app_id).execute(&mut **work.sql()).await?;
-        self.state
-            .domains()
-            .unbind_app_in(&mut work, actor, row.app_id)
-            .await?;
-        let mut touched = before;
-        touched.extend(volume_machines);
-        self.publish_machines(work.sql(), touched).await?;
-        work.commit().await?;
-        self.state.wakes.documents_changed();
-        Ok(purge_after)
     }
 
     /// Apps are addressable by name while the name and data are reserved.

@@ -24,6 +24,7 @@ use crate::{
     state::State,
 };
 
+mod delete;
 mod managed;
 mod prune;
 mod release;
@@ -465,27 +466,7 @@ impl StackService for StackApi {
         ctx: RequestContext,
         request: ServiceRequest<'_, DeleteStackRequest>,
     ) -> ServiceResult<DeleteStackResponse> {
-        let caller = principal(&ctx)?;
-        let org = self.member(&caller, request.organisation, true).await?;
-        changes(&ctx)?;
-        mutation(request.expected_version, request.idempotency_key, false)?;
-        let view = self
-            .state
-            .stacks()
-            .delete(
-                caller.account_id,
-                org,
-                request.name,
-                request.expected_version,
-                request.idempotency_key,
-                request.delete_volumes,
-            )
-            .await
-            .map_err(failed)?;
-        Response::ok(DeleteStackResponse {
-            stack: MessageField::from(stack(view)),
-            ..Default::default()
-        })
+        delete::delete_stack(self, ctx, owned(&*request)?).await
     }
 
     async fn prune_stacks(

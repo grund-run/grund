@@ -35,6 +35,7 @@ use grund_store::{
 use serde::Deserialize;
 use uuid::Uuid;
 
+use crate::services::deletion::{AppDeletion, Deletion};
 use crate::{
     services::{
         app_telemetry::AppTelemetryState,
@@ -4673,13 +4674,12 @@ pub async fn delete(
     }
     match state
         .apps()
-        .delete(
-            session.account_id,
-            membership.organisation_id,
-            &name,
-            form.confirm_volume_count,
-            false,
-        )
+        .delete(AppDeletion {
+            actor: session.account_id,
+            organisation_id: membership.organisation_id,
+            name: &name,
+            confirm_volume_count: form.confirm_volume_count,
+        })
         .await
     {
         Ok(_) => Ok(redirect(&format!("/{slug}/apps?done=deleted"))),

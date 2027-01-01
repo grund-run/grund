@@ -12,6 +12,7 @@ use grund_store::organisations::Membership;
 use serde::Deserialize;
 use uuid::Uuid;
 
+use crate::services::deletion::{Deletion, StackDeletion};
 use crate::{
     services::{
         sessions::Session,
@@ -774,14 +775,13 @@ pub async fn mutate(
             }
             Action::Delete => {
                 stacks
-                    .delete(
-                        session.account_id,
-                        membership.organisation_id,
-                        &name,
-                        version,
-                        &form.key,
-                        false,
-                    )
+                    .delete(StackDeletion {
+                        actor: session.account_id,
+                        org: membership.organisation_id,
+                        name: &name,
+                        expected: version,
+                        request_key: &form.key,
+                    })
                     .await
             }
             Action::Restore => {

@@ -894,28 +894,6 @@ impl Stacks {
         )
         .await
     }
-    #[allow(clippy::too_many_arguments)]
-    pub async fn delete(
-        &self,
-        actor: Uuid,
-        org: Uuid,
-        name: &str,
-        expected: Option<i64>,
-        request_key: &str,
-        delete_volumes: bool,
-    ) -> Result<StackView, Error> {
-        self.start(
-            actor,
-            org,
-            name,
-            Kind::Delete,
-            None,
-            None,
-            expected,
-            (request_key, delete_volumes),
-        )
-        .await
-    }
     pub async fn restore(
         &self,
         actor: Uuid,
@@ -959,7 +937,7 @@ impl Stacks {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn start(
+    pub(crate) async fn start(
         &self,
         actor: Uuid,
         org: Uuid,
@@ -1267,6 +1245,7 @@ async fn free_member_name(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::deletion::{Deletion, StackDeletion};
     use clap::Parser;
     use grund_domain::{
         app::{AppEvent, PlaceReason},
@@ -3321,14 +3300,13 @@ mod tests {
             .stream_version;
         state
             .stacks()
-            .delete(
-                Uuid::nil(),
-                bundle.org,
-                "ordered",
-                Some(version),
-                "delete-multi",
-                false,
-            )
+            .delete(StackDeletion {
+                actor: Uuid::nil(),
+                org: bundle.org,
+                name: "ordered",
+                expected: Some(version),
+                request_key: "delete-multi",
+            })
             .await?;
         for _ in 0..5 {
             state.stacks().reconcile_one(bundle.org, bundle.id).await?;
@@ -4337,24 +4315,28 @@ mod tests {
             .stream_version;
         assert!(matches!(
             stacks
-                .delete(
-                    Uuid::nil(),
-                    bundle.org,
-                    "ordered",
-                    Some(version - 1),
-                    "stale",
-                    true,
+                .delete_with(
+                    StackDeletion {
+                        actor: Uuid::nil(),
+                        org: bundle.org,
+                        name: "ordered",
+                        expected: Some(version - 1),
+                        request_key: "stale"
+                    },
+                    true
                 )
                 .await,
             Err(Error::Conflict)
         ));
         let response = stacks
-            .delete(
-                Uuid::nil(),
-                bundle.org,
-                "ordered",
-                Some(version),
-                "delete",
+            .delete_with(
+                StackDeletion {
+                    actor: Uuid::nil(),
+                    org: bundle.org,
+                    name: "ordered",
+                    expected: Some(version),
+                    request_key: "delete",
+                },
                 true,
             )
             .await?;
@@ -4370,12 +4352,14 @@ mod tests {
         assert_eq!(deletion.order, ["consumer", "producer"]);
         let before_replay = snapshot(&state).await?;
         let replay = stacks
-            .delete(
-                Uuid::nil(),
-                bundle.org,
-                "ordered",
-                Some(version),
-                "delete",
+            .delete_with(
+                StackDeletion {
+                    actor: Uuid::nil(),
+                    org: bundle.org,
+                    name: "ordered",
+                    expected: Some(version),
+                    request_key: "delete",
+                },
                 true,
             )
             .await?;
@@ -4441,12 +4425,14 @@ mod tests {
             .unwrap()
             .stream_version;
         stacks
-            .delete(
-                Uuid::nil(),
-                bundle.org,
-                "ordered",
-                Some(version),
-                "delete-active",
+            .delete_with(
+                StackDeletion {
+                    actor: Uuid::nil(),
+                    org: bundle.org,
+                    name: "ordered",
+                    expected: Some(version),
+                    request_key: "delete-active",
+                },
                 true,
             )
             .await?;
@@ -4576,12 +4562,14 @@ mod tests {
             .unwrap()
             .stream_version;
         stacks
-            .delete(
-                Uuid::nil(),
-                bundle.org,
-                "ordered",
-                Some(version),
-                "delete-expiring",
+            .delete_with(
+                StackDeletion {
+                    actor: Uuid::nil(),
+                    org: bundle.org,
+                    name: "ordered",
+                    expected: Some(version),
+                    request_key: "delete-expiring",
+                },
                 true,
             )
             .await?;
@@ -4687,12 +4675,14 @@ mod tests {
         }
         let operation_id = if retry {
             let response = stacks
-                .delete(
-                    Uuid::nil(),
-                    bundle.org,
-                    "ordered",
-                    Some(timed_out.stream_version),
-                    "delete-retry",
+                .delete_with(
+                    StackDeletion {
+                        actor: Uuid::nil(),
+                        org: bundle.org,
+                        name: "ordered",
+                        expected: Some(timed_out.stream_version),
+                        request_key: "delete-retry",
+                    },
                     true,
                 )
                 .await?;
@@ -4702,12 +4692,14 @@ mod tests {
             assert_ne!(operation_id, expired.id);
             let before_replay = snapshot(&state).await?;
             let replay = stacks
-                .delete(
-                    Uuid::nil(),
-                    bundle.org,
-                    "ordered",
-                    Some(timed_out.stream_version),
-                    "delete-retry",
+                .delete_with(
+                    StackDeletion {
+                        actor: Uuid::nil(),
+                        org: bundle.org,
+                        name: "ordered",
+                        expected: Some(timed_out.stream_version),
+                        request_key: "delete-retry",
+                    },
                     true,
                 )
                 .await?;
