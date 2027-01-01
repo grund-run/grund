@@ -15,13 +15,13 @@ fn changes(lifecycle: &str, role: &str) -> Vec<&'static str> {
 }
 
 #[test]
-fn an_attached_volume_only_changes_its_reclaim_and_names_its_claim() {
+fn an_attached_volume_changes_its_reclaim_is_detached_from_its_stack_and_names_its_claim() {
     let attached = item(&volume("attached"), "admin");
     assert_eq!(attached.name, "shop-db-data");
     assert_eq!(attached.version, "3");
     assert_eq!(attached.claim, "Used by service db of stack shop");
     assert_eq!((attached.label, attached.tone), ("Attached", "ok"));
-    assert_eq!(changes("attached", "owner"), ["reclaim-delete"]);
+    assert_eq!(changes("attached", "owner"), ["reclaim-delete", "detach"]);
 }
 
 #[test]

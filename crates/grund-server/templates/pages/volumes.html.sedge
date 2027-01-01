@@ -1,5 +1,5 @@
 use crate::templates::compiled::components::{PageHead, Banner, Section, Rows, EmptyState, VolumeRow, Panel, Form, Field, Select, ToggleField, Actions, Button, HiddenField};
-props crate::web::volumes::VolumesPage<'_> { slug, csrf, volumes, notice, error, create };
+props crate::web::volumes::VolumesPage<'_> { slug, csrf, volumes, notice, error, create, attach };
 
 <PageHead title="Volumes" />
 <Banner text={error} ok={Some(notice)} />
@@ -30,5 +30,17 @@ props crate::web::volumes::VolumesPage<'_> { slug, csrf, volumes, notice, error,
         <Actions note="The volume is a directory on the machine, available until a stack claims it."><Button label="Create volume" kind="primary" /></Actions>
       </Form>
     }}
+  </Panel>
+}}
+{if let Some(attach) = attach {
+  <Panel id="attach-volume" title="Attach a volume to a stack">
+    <Form action="/{slug}/volumes/change" csrf={csrf} autocomplete={Some("off")}>
+      <HiddenField name="change" value="attach" />
+      <Select name="volume" id="attach-volume-name" label="Volume" options={&attach.volume_options()} selected="" required />
+      <Select name="service" id="attach-service" label="Service" options={&attach.service_options()} selected="" required />
+      <Field name="mount" label="Mount" value="data" autocomplete="off" hint="The key under the service's volumes." width={Some("md")} mono />
+      <Field name="path" label="Path" autocomplete="off" hint="Where the service sees it. Leave empty for the volume's own path." width={Some("md")} mono />
+      <Actions note="Adds the claim to the stack file and deploys it. Stacks managed from Git change in forest.cue instead."><Button label="Attach volume" kind="primary" /></Actions>
+    </Form>
   </Panel>
 }}

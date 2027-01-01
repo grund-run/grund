@@ -23,6 +23,11 @@ const UNDELETE: Act = Act {
     label: "Undelete",
     kind: "secondary",
 };
+const DETACH: Act = Act {
+    change: "detach",
+    label: "Detach",
+    kind: "secondary",
+};
 const RETAIN: Act = Act {
     change: "retain",
     label: "Keep when released",
@@ -34,7 +39,7 @@ const RECLAIM_DELETE: Act = Act {
     kind: "secondary",
 };
 
-pub(super) fn actions(lifecycle: &str, reclaim: &str, role: &str) -> Vec<Act> {
+pub(super) fn actions(lifecycle: &str, reclaim: &str, role: &str, by_stack: bool) -> Vec<Act> {
     if lifecycle == "deleting" {
         return if role == "owner" {
             vec![UNDELETE]
@@ -52,6 +57,9 @@ pub(super) fn actions(lifecycle: &str, reclaim: &str, role: &str) -> Vec<Act> {
     }];
     if lifecycle == "released" {
         acts.push(FREE);
+    }
+    if lifecycle == "attached" && by_stack {
+        acts.push(DETACH);
     }
     if lifecycle != "attached" {
         acts.push(DELETE);
@@ -90,7 +98,23 @@ pub(super) fn refusal(code: &str) -> &'static str {
         "resubmitted" => {
             "That form was already used for another volume. Reload the page and try again."
         }
+        "managed" => "That stack is managed declaratively: change forest.cue.",
+        "edit" => {
+            "That stack file is laid out in a way this edit does not change safely: edit the stack file."
+        }
+        "target" => {
+            "Check the service and mount: the service may already mount that key, or the volume is not attached to a stack service."
+        }
         "refused" => "The volume's state no longer allows that change.",
+        _ => "",
+    }
+}
+
+pub(super) fn notice(code: &str) -> &'static str {
+    match code {
+        "changed" => "Volume changed.",
+        "created" => "Volume created. A stack claims it by name with existing: true.",
+        "attached" | "detached" => "Stack file changed. The stack is releasing the change.",
         _ => "",
     }
 }

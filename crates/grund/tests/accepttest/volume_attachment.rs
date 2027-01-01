@@ -94,3 +94,38 @@ async fn a_volume_is_attached_to_a_hand_made_stack_and_detached_but_never_edited
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn the_volumes_page_attaches_a_volume_to_a_stack_service_and_detaches_it()
+-> anyhow::Result<()> {
+    let Some(f) = Forest::start().await? else {
+        return Ok(());
+    };
+    hand(&f).await?;
+    let page = format!("/{}/volumes", f.org);
+    f.when.visiting(&page).await?;
+    f.then
+        .status(200)?
+        .body_contains("Attach a volume to a stack")?
+        .body_contains("db in hand")?;
+    let action = format!("{page}/change");
+    let attach = [
+        ("change", "attach"),
+        ("volume", "shop-data"),
+        ("service", "hand/db"),
+        ("mount", "data"),
+        ("path", ""),
+    ];
+    f.when.submitting(&page, &action, &attach).await?;
+    f.then.redirects_to(&format!("{page}?done=attached"))?;
+    settled(&f, "hand").await?;
+    ensure!(lifecycle(&f).await? == "attached");
+    f.when.visiting(&page).await?;
+    f.then.status(200)?.body_contains("value=\"detach\"")?;
+    let detach = [("change", "detach"), ("volume", "shop-data")];
+    f.when.submitting(&page, &action, &detach).await?;
+    f.then.redirects_to(&format!("{page}?done=detached"))?;
+    settled(&f, "hand").await?;
+    ensure!(lifecycle(&f).await? == "released");
+    Ok(())
+}

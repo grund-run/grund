@@ -34,7 +34,12 @@ pub fn item(volume: &OrganisationVolume, role: &str) -> VolumeItem {
         lifecycle: volume.lifecycle.clone(),
         label,
         tone,
-        actions: actions(&volume.lifecycle, &row.reclaim, role),
+        actions: actions(
+            &volume.lifecycle,
+            &row.reclaim,
+            role,
+            volume.stack_name.is_some(),
+        ),
     }
 }
 

@@ -22,10 +22,12 @@ use crate::{
 };
 
 mod acts;
+mod attach;
 mod create;
 mod view;
 
 pub use acts::Act;
+pub use attach::AttachPanel;
 pub use create::{CreateForm, CreatePanel, create};
 pub use view::{GROUPS, VolumeItem, item};
 
@@ -36,6 +38,7 @@ pub struct VolumesPage<'a> {
     pub notice: &'a str,
     pub error: &'a str,
     pub create: Option<&'a CreatePanel>,
+    pub attach: Option<&'a AttachPanel>,
 }
 
 /// `GET /{org}/volumes`.
@@ -45,19 +48,16 @@ pub async fn volumes_page(
     Query(query): Query<Notice>,
 ) -> PageResult {
     let membership = &member.membership;
+    let org = membership.organisation_id;
     let volumes = state
         .volumes()
-        .organisation(membership.organisation_id, Filter::default())
+        .organisation(org, Filter::default())
         .await?
         .iter()
         .map(|volume| item(volume, &membership.role))
-        .collect();
-    let create = create::panel(&state, membership.organisation_id, &membership.role).await?;
-    let notice = match query.done.as_str() {
-        "changed" => "Volume changed.",
-        "created" => "Volume created. A stack claims it by name with existing: true.",
-        _ => "",
-    };
+        .collect::<Vec<_>>();
+    let attach = attach::panel(&state, org, &membership.role, &volumes).await?;
+    let create = create::panel(&state, org, &membership.role).await?;
     signed_in_typed(
         &state,
         &member.browser,
@@ -74,9 +74,10 @@ pub async fn volumes_page(
                 slug: &membership.slug,
                 csrf,
                 volumes,
-                notice,
+                notice: acts::notice(&query.done),
                 error: acts::refusal(&query.error),
                 create: create.as_ref(),
+                attach: attach.as_ref(),
             })
         },
     )
@@ -93,6 +94,12 @@ pub struct ChangeForm {
     version: String,
     #[serde(default)]
     change: String,
+    #[serde(default)]
+    service: String,
+    #[serde(default)]
+    mount: String,
+    #[serde(default)]
+    path: String,
 }
 
 /// `POST /{org}/volumes/change`: applies one change to a volume at the
@@ -109,6 +116,10 @@ pub async fn change(
     }
     let (session, membership) = member_or_return!(&state, &browser, &uri, &slug);
     let back = |query: &str| Ok(redirect(&format!("/{slug}/volumes?{query}")));
+    if matches!(form.change.as_str(), "attach" | "detach") {
+        let actor = (session.account_id, membership.organisation_id);
+        return back(attach::apply(&state, actor, &membership.role, &form).await?);
+    }
     let (Some(change), Ok(version)) = (acts::change(&form.change), form.version.parse()) else {
         return back("error=refused");
     };
