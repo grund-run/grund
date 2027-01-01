@@ -140,7 +140,7 @@ async fn a_private_image_deploys_and_runs_with_the_organisations_registry_creden
     anyhow::ensure!(
         fixture
             .count(&format!(
-                "SELECT count(*) FROM es_events \
+                "SELECT count(*) FROM mire_events \
                  WHERE data::text LIKE '%{password}%' OR metadata::text LIKE '%{password}%'"
             ))
             .await?

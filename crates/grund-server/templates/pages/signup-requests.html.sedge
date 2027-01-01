@@ -9,10 +9,10 @@ props crate::web::signup_requests::SignupRequestsPage<'_> { csrf, requests, noti
 } else {
   <Rows>
     {for request in requests.iter() {
-      <Row name={request.username.as_str()} sub={format!("{} · {} · asked {}", request.email, request.method, request.requested).as_str()} icon_name="user" tone="violet" end_active={Some(true)}>
+      <Row name={request.name.as_str()} sub={request.detail.as_str()} icon_name="user" tone="violet" end_active={Some(true)}>
         <:end>
-          <PostButton action="/settings/signup-requests/{request.username}/accept" csrf={csrf} label="Accept" kind="primary" size="sm" />
-          <PostButton action="/settings/signup-requests/{request.username}/reject" csrf={csrf} label="Reject" kind="danger" size="sm" />
+          <PostButton action="/settings/signup-requests/{request.target}/accept" csrf={csrf} label="Accept" kind="primary" size="sm" />
+          <PostButton action="/settings/signup-requests/{request.target}/reject" csrf={csrf} label="Reject" kind="danger" size="sm" />
         </:end>
       </Row>
     }}

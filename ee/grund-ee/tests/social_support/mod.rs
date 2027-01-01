@@ -129,7 +129,8 @@ pub async fn state_with(pool: PgPool, issuer: &str, extra: &[&str]) -> State {
         client_id: "test-client".into(),
         client_secret: "test-secret".into(),
     };
-    let events = mire::EventStore::new(pool.clone());
+    let events = grund_store::eventing::Log::new(pool.clone());
+    events.provision().await.unwrap();
     let secret = Arc::new(grund_server::secrets::SecretKey::generate());
     let certificates =
         grund_server::certificates::Certificates::new(&serve, pool.clone(), secret.clone());

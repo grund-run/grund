@@ -1,6 +1,5 @@
 //! Telling the operator organisation's members that a sign-up waits: one
-//! notification an hour at most, naming the first request of that hour.
-//! The list on the admin page holds the rest.
+//! notification an hour at most. Only admins should see the addresses.
 
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
@@ -23,13 +22,13 @@ pub fn source_id(at: DateTime<Utc>) -> Uuid {
 }
 
 /// Notifies. Never fails: a lost alert must not fail the sign-up.
-pub async fn requested(state: &State, username: &str) {
-    if let Err(error) = notify(state, username).await {
+pub async fn requested(state: &State) {
+    if let Err(error) = notify(state).await {
         tracing::warn!(error = %error, "could not notify the operator of a sign-up request");
     }
 }
 
-async fn notify(state: &State, username: &str) -> anyhow::Result<()> {
+async fn notify(state: &State) -> anyhow::Result<()> {
     let Some(organisation_id) = operator(state).await? else {
         tracing::warn!("a sign-up waits for approval, but no operator organisation can decide it");
         return Ok(());
@@ -41,7 +40,7 @@ async fn notify(state: &State, username: &str) -> anyhow::Result<()> {
         organisation_id,
         KIND,
         source_id(now),
-        username,
+        "New email request",
         PAGE,
         now,
     )

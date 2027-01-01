@@ -1,14 +1,15 @@
-use mire::{AggregateRoot, Command};
+use mire::Command;
 
 use super::*;
+use crate::Scenario;
 
 fn at() -> DateTime<Utc> {
     DateTime::from_timestamp(1_790_000_000, 0).unwrap()
 }
 
-fn registered() -> AggregateRoot<Account> {
-    let mut root = AggregateRoot::<Account>::new("a");
-    root.execute(AccountCommand::Register {
+fn registered() -> Scenario<Account> {
+    let mut root = Scenario::<Account>::default();
+    root.decide(AccountCommand::Register {
         username: Username::parse("kasper").unwrap(),
         organisation_id: Uuid::nil(),
         method: RegistrationMethod::Password,
@@ -22,7 +23,7 @@ fn registered() -> AggregateRoot<Account> {
 fn registering_twice_is_refused_and_records_nothing() {
     let mut root = registered();
     let error = root
-        .execute(AccountCommand::Register {
+        .decide(AccountCommand::Register {
             username: Username::parse("other").unwrap(),
             organisation_id: Uuid::nil(),
             method: RegistrationMethod::Password,
@@ -30,7 +31,7 @@ fn registering_twice_is_refused_and_records_nothing() {
         })
         .unwrap_err();
     assert_eq!(error, AccountError::AlreadyRegistered);
-    assert_eq!(root.pending_count(), 1);
+    assert_eq!(root.event_count, 1);
     assert_eq!(root.state.username.as_ref().unwrap().as_str(), "kasper");
 }
 
@@ -41,9 +42,9 @@ fn verifying_the_same_address_again_records_nothing() {
         email_digest: "d".into(),
         at: at(),
     };
-    root.execute(verify()).unwrap();
-    root.execute(verify()).unwrap();
-    assert_eq!(root.pending_count(), 2);
+    root.decide(verify()).unwrap();
+    root.decide(verify()).unwrap();
+    assert_eq!(root.event_count, 2);
     assert!(root.state.is_email_verified());
 }
 
@@ -64,7 +65,7 @@ fn linking_the_same_identity_twice_links_it_once() {
     let mut root = registered();
     let id = Uuid::now_v7();
     for _ in 0..2 {
-        root.execute(AccountCommand::LinkIdentity {
+        root.decide(AccountCommand::LinkIdentity {
             provider: "github".into(),
             identity_id: id,
             at: at(),
@@ -72,13 +73,13 @@ fn linking_the_same_identity_twice_links_it_once() {
         .unwrap();
     }
     assert_eq!(root.state.identities.len(), 1);
-    assert_eq!(root.pending_count(), 2);
+    assert_eq!(root.event_count, 2);
 }
 
 #[test]
 fn the_state_round_trips_as_its_own_snapshot() {
     let mut root = registered();
-    root.execute(AccountCommand::VerifyEmail {
+    root.decide(AccountCommand::VerifyEmail {
         email_digest: "d".into(),
         at: at(),
     })

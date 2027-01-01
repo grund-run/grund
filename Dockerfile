@@ -9,7 +9,8 @@ FROM rust:1.98.1-alpine3.24 AS build
 # musl-dev: rust:*-alpine targets musl, so the binary is static and runs on
 # scratch. protobuf-dev: protoc and the well-known types, for the API codegen.
 # ca-certificates: the CA bundle the image ships, as in CI's release step.
-RUN apk add --no-cache musl-dev protobuf-dev ca-certificates
+RUN apk add --no-cache musl-dev protobuf-dev ca-certificates openssl-dev openssl-libs-static pkgconf
+ENV OPENSSL_STATIC=1
 WORKDIR /src
 COPY . .
 # The commit to report in /health/ready; "unknown" unless passed in.

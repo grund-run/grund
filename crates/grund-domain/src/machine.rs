@@ -527,7 +527,7 @@ impl mire::Aggregate for Machine {
 
 impl mire::Snapshot for Machine {
     const SNAPSHOT_VERSION: i32 = 1;
-    const SNAPSHOT_FREQUENCY: i64 = 100;
+    const SNAPSHOT_FREQUENCY: u64 = 100;
 }
 
 #[derive(Debug, Clone)]
@@ -633,6 +633,8 @@ pub enum MachineError {
 }
 
 impl mire::Command for MachineCommand {
+    const KIND: &'static str = "grund-machine.command";
+
     type Aggregate = Machine;
     type Error = MachineError;
     type Events = Vec<MachineEvent>;

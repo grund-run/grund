@@ -113,6 +113,8 @@ pub enum Event {
     },
 }
 
+impl mire::Snapshot for Run {}
+
 impl mire::Aggregate for Run {
     type Event = Event;
     fn stream_category() -> &'static str {
@@ -193,6 +195,8 @@ pub enum Error {
 }
 
 impl mire::Command for Command {
+    const KIND: &'static str = "grund-run.command";
+
     type Aggregate = Run;
     type Error = Error;
     type Events = Vec<Event>;

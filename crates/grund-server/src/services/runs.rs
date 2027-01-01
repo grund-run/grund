@@ -52,7 +52,7 @@ impl From<WorkError> for Error {
         match e {
             WorkError::Run(grund_domain::run::Error::NotFound) => Self::NotFound,
             WorkError::Run(_) => Self::Precondition("run_attempt_unauthorised"),
-            WorkError::Events(mire::EventStoreError::ConcurrencyConflict { .. }) => Self::Conflict,
+            WorkError::Events(grund_store::eventing::Failure::Conflict) => Self::Conflict,
             e => Self::Internal(e.into()),
         }
     }

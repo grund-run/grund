@@ -1,8 +1,8 @@
 //! Who waits for an admin, and who decides (grund-docs
 //! design/signup-protection.md §8).
 //!
-//! - A sign-up waits while GRUND_SIGNUP_MODE=approval, unless an
-//!   organisation or an extension (hosted invitations) invited its address.
+//! - Approval is by address, before registration. Organisation and hosted
+//!   invitations let the recipient register without an allowlist entry.
 //! - The owners and admins of the operator organisation (the extension's,
 //!   else the reserved `admin` organisation) decide. Its other members hear
 //!   of new requests but cannot decide.
@@ -16,22 +16,36 @@ use crate::{
     services::organisations::OrganisationsState, signup_guard::alert::operator, state::State,
 };
 
-/// Whether a new sign-up from this address waits for an admin.
-pub async fn waits(state: &State, email_normalized: &str) -> anyhow::Result<bool> {
-    if state.config.signup.mode() != SignupMode::Approval
-        || signup_requests::invited(&state.pool, email_normalized).await?
-    {
-        return Ok(false);
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    Allowed,
+    Pending,
+    Unknown,
+}
+
+/// For ordinary registration after the instance and mode checks. Invitations
+/// take precedence over a previously submitted request for the same address.
+pub async fn access(state: &State, email_normalized: &str) -> anyhow::Result<Access> {
+    if state.config.signup.mode() != SignupMode::Approval {
+        return Ok(Access::Allowed);
+    }
+    let approval = signup_requests::approval(&state.pool, email_normalized).await?;
+    if approval == Some(true) || signup_requests::invited(&state.pool, email_normalized).await? {
+        return Ok(Access::Allowed);
     }
     for extension in state.extensions.iter() {
         if extension
             .invited_to_sign_up(state, email_normalized)
             .await?
         {
-            return Ok(false);
+            return Ok(Access::Allowed);
         }
     }
-    Ok(true)
+    Ok(if approval.is_some() {
+        Access::Pending
+    } else {
+        Access::Unknown
+    })
 }
 
 /// Whether the account is still waiting for an admin, so may not sign in.

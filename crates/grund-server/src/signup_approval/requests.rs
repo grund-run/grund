@@ -33,13 +33,13 @@ pub enum Decision {
 /// Sign-up requests.
 pub struct Requests {
     remover: Remover,
-    events: mire::EventStore,
+    events: grund_store::eventing::Log,
 }
 
 impl Requests {
     pub fn new(pool: sqlx::PgPool, billing: &BillingArgs) -> Self {
         Self {
-            events: mire::EventStore::new(pool.clone()),
+            events: grund_store::eventing::Log::new(pool.clone()),
             remover: Remover::new(pool, billing),
         }
     }

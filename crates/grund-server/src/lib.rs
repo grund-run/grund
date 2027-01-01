@@ -72,12 +72,17 @@ pub async fn serve(
     let secret = secrets::SecretKey::load(&config)?;
     let pool = db::connect_waiting(&config.database, config.database_wait, config.listen).await?;
     let migrations = db::connect_migrations(&config.database).await?;
+    let mut events = grund_store::eventing::Log::new(pool.clone());
+    for extension in &extensions {
+        extension.register_events(&mut events);
+    }
     let migrated = async {
         grund_store::migrate(&migrations).await?;
         for extension in &extensions {
             extension.migrate(&migrations).await?;
         }
-        mire_sagas::migrate(&mire::EventStore::new(migrations.clone())).await?;
+        mire_sagas::SagaModel::prepare(events.database().await?).await?;
+        events.provision().await?;
         Ok::<_, anyhow::Error>(())
     }
     .await;
@@ -125,7 +130,6 @@ pub async fn serve(
         config.dev_mode,
     )
     .await?;
-    let events = mire::EventStore::new(pool.clone());
     let nats = connect_nats(&config).await?;
 
     let mailer = services::mail::Mailer::new(&config)?;

@@ -2112,10 +2112,7 @@ impl Apps {
         let row = self.live(organisation_id, name).await?;
         let key = sealing_key(&self.state);
         let mut tx = self.state.pool.begin().await?;
-        sqlx::query("SELECT 1 FROM es_streams WHERE stream_id=$1 FOR UPDATE")
-            .bind(format!("grund-app-{}", row.app_id))
-            .execute(&mut *tx)
-            .await?;
+        grund_store::eventing::lock_stream(&mut tx, &format!("grund-app-{}", row.app_id)).await?;
         let stack_id: Option<Uuid> = sqlx::query_scalar(
             "SELECT stack_id FROM grund_stack_members WHERE organisation_id=$1 AND app_id=$2",
         )

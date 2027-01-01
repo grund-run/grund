@@ -3,6 +3,8 @@
 mod capacity;
 pub mod declared;
 pub mod hosts;
+mod identity;
+use identity::StackMachines;
 mod mutations;
 pub mod orphans;
 mod retention;
@@ -800,6 +802,14 @@ impl Stacks {
         if let Some(error) = placement.insufficient() {
             return Err(error);
         }
+        drop(connection);
+        let pin = old
+            .as_ref()
+            .filter(|row| row.state.0.machine_id.is_some())
+            .map(|row| (row.stack_id, row.stream_version));
+        let selected_machine = StackMachines::new(&self.state, org)
+            .resolve(placement.machine, pin)
+            .await?;
         let hosts = self.host_changes(org, &definition, old.as_ref()).await?;
         Ok(Preview {
             hosts,
@@ -817,7 +827,7 @@ impl Stacks {
             cpu_millis: cpu,
             peak_memory_mib: placement.memory,
             peak_cpu_millis: placement.cpu,
-            selected_machine: placement.machine,
+            selected_machine,
             waiting: placement
                 .machine
                 .is_none()
@@ -838,7 +848,8 @@ impl Stacks {
         if let Some(apps) = allowed_apps {
             self.require_scope(org, row.stack_id, apps).await?;
         }
-        self.view(row, allowed_apps).await
+        self.view(row, allowed_apps, &StackMachines::new(&self.state, org))
+            .await
     }
 
     /// Lists a keyset page, including a bounded extra row for the next cursor.
@@ -857,9 +868,10 @@ impl Stacks {
             allowed_apps,
         )
         .await?;
+        let machines = StackMachines::new(&self.state, org);
         let mut result = Vec::with_capacity(rows.len());
         for row in rows {
-            result.push(self.view(row, allowed_apps).await?);
+            result.push(self.view(row, allowed_apps, &machines).await?);
         }
         Ok(result)
     }
@@ -875,6 +887,7 @@ impl Stacks {
         &self,
         row: store::Row,
         allowed_apps: Option<&[String]>,
+        machines: &StackMachines<'_>,
     ) -> Result<StackView, Error> {
         let state = &row.state.0;
         let revision = state
@@ -904,7 +917,9 @@ impl Stacks {
             status: state.status.as_str().into(),
             version: row.stream_version,
             revision: state.desired_revision,
-            machine_id: state.machine_id,
+            machine_id: machines
+                .resolve(state.machine_id, Some((row.stack_id, row.stream_version)))
+                .await?,
             address,
             services,
             operation: state.operation.as_ref().map(|o| o.id.to_string()),

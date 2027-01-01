@@ -4,9 +4,11 @@
 mod tests;
 
 use grund_domain::stack::{Event, Stack};
-use mire::{Aggregate, HandledEvent, TransactionalEventHandler};
+use mire::Aggregate;
 use sqlx::{PgConnection, PgExecutor, types::Json};
 use uuid::Uuid;
+
+use crate::delivery::{Model, PageEvent};
 
 /// The rebuildable view and its concurrency version.
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -207,16 +209,16 @@ pub const SUBSCRIPTION: &str = "grund-stack-read-model-v1";
 /// Catch-up uses the same transactional projection as the command write path.
 pub struct Projection;
 
-impl TransactionalEventHandler for Projection {
+impl Model for Projection {
     type Aggregate = Stack;
 
-    async fn handle(
+    async fn apply(
         &self,
-        event: HandledEvent<Event>,
+        event: PageEvent<Event>,
         connection: &mut PgConnection,
     ) -> anyhow::Result<()> {
-        let id = crate::projections::stream_uuid(event.stream_id(), "grund-stack")?;
-        apply(id, event.stream_version(), &event.event, connection).await?;
+        let id = crate::projections::stream_uuid(&event.stream_id, Stack::stream_category())?;
+        apply(id, event.version, &event.event, connection).await?;
         Ok(())
     }
 }

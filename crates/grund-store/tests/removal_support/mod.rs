@@ -7,21 +7,21 @@ use grund_domain::{
     organisation::{OrganisationCommand, OrganisationEvent, OrganisationKind},
     removal::Removal,
 };
+use grund_store::eventing::Log;
 use grund_store::{
     account_removal::{self, Candidate},
     accounts, projections,
     work::Work,
 };
-use mire::EventStore;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-pub async fn store(pool: &PgPool) -> EventStore {
+pub async fn store(pool: &PgPool) -> Log {
     grund_store::migrate(pool).await.unwrap();
-    EventStore::new(pool.clone())
+    Log::new(pool.clone())
 }
 
-pub async fn sign_up(events: &EventStore, username: &str) -> (Uuid, Uuid) {
+pub async fn sign_up(events: &Log, username: &str) -> (Uuid, Uuid) {
     let (account_id, organisation_id) = (Uuid::now_v7(), Uuid::now_v7());
     let username = Username::parse(username).unwrap();
     let mut work = Work::begin(events, Uuid::now_v7(), "test").await.unwrap();
@@ -60,7 +60,7 @@ pub async fn age(pool: &PgPool) {
     .unwrap();
 }
 
-pub async fn remove(events: &EventStore, candidate: &Candidate, reason: Removal) {
+pub async fn remove(events: &Log, candidate: &Candidate, reason: Removal) {
     let (owner, organisation, at) = (candidate.account_id, candidate.organisation_id, Utc::now());
     let mut work = Work::begin(events, Uuid::now_v7(), "test").await.unwrap();
     let ended = work
@@ -108,9 +108,9 @@ pub async fn rebuild(pool: &PgPool) {
             .unwrap();
     }
     let recorded: Vec<(String, i64, serde_json::Value)> = sqlx::query_as(
-        "SELECT stream_id, stream_version, data FROM es_events \
+        "SELECT stream_id, version, data FROM mire_events \
          WHERE stream_id LIKE 'grund-account-%' OR stream_id LIKE 'grund-organisation-%' \
-         ORDER BY global_position",
+         ORDER BY recorded_at, append_id, ordinal",
     )
     .fetch_all(pool)
     .await

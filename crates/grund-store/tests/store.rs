@@ -6,18 +6,18 @@ use grund_domain::{
     account::{Account, AccountCommand, AccountEvent, RegistrationMethod},
     organisation::OrganisationCommand,
 };
+use grund_store::eventing::Log;
 use grund_store::{
     accounts, projections, sessions, throttle,
     tokens::{self, Purpose},
     work::Work,
 };
-use mire::EventStore;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-async fn store(pool: &PgPool) -> EventStore {
+async fn store(pool: &PgPool) -> Log {
     grund_store::migrate(pool).await.unwrap();
-    EventStore::new(pool.clone())
+    Log::new(pool.clone())
 }
 
 fn name(prefix: &str) -> Username {
@@ -28,7 +28,7 @@ fn name(prefix: &str) -> Username {
     .unwrap()
 }
 
-async fn register(events: &EventStore, username: &Username) -> Uuid {
+async fn register(events: &Log, username: &Username) -> Uuid {
     let account_id = Uuid::now_v7();
     let organisation_id = Uuid::now_v7();
     let mut work = Work::begin(events, Uuid::now_v7(), "test").await.unwrap();
@@ -281,6 +281,50 @@ async fn replaying_an_event_or_an_older_one_leaves_the_read_model_unchanged(pool
 }
 
 #[sqlx::test(migrations = false)]
+async fn replay_keeps_an_admin_approval_distinct_from_email_verification(
+    pool: PgPool,
+) -> anyhow::Result<()> {
+    use chrono::DateTime;
+    use grund_store::delivery::{Model, PageEvent};
+
+    let events = store(&pool).await;
+    let id = register(&events, &name("approved")).await;
+    let admin = Uuid::from_u128(42);
+    let requested = DateTime::from_timestamp(1_790_000_000, 0).unwrap();
+    let approved = requested + chrono::Duration::minutes(1);
+    let request = || PageEvent {
+        stream_id: format!("grund-account-{id}"),
+        version: 2,
+        event: AccountEvent::ApprovalRequested {
+            requested_at: requested,
+        },
+    };
+    let approval = PageEvent {
+        stream_id: format!("grund-account-{id}"),
+        version: 3,
+        event: AccountEvent::Approved {
+            approved_by: Some(admin),
+            approved_at: approved,
+        },
+    };
+    let mut conn = pool.acquire().await?;
+    for page in [request(), approval, request()] {
+        projections::AccountProjection
+            .apply(page, &mut conn)
+            .await?;
+    }
+    let row: (DateTime<Utc>, DateTime<Utc>, Uuid, i64, bool) = sqlx::query_as(
+        "SELECT approval_requested_at, approved_at, approved_by, stream_version, \
+                email_verified_at IS NOT NULL FROM grund_accounts WHERE account_id = $1",
+    )
+    .bind(id)
+    .fetch_one(&mut *conn)
+    .await?;
+    assert_eq!(row, (requested, approved, admin, 3, false));
+    Ok(())
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_second_account_with_the_same_username_is_refused_by_its_index(pool: PgPool) {
     let events = store(&pool).await;
     let username = name("taken");
@@ -329,23 +373,14 @@ async fn a_long_stream_loads_from_its_snapshot_to_the_same_state_as_a_full_repla
         .unwrap();
         work.commit().await.unwrap();
     }
-    let snapshot_stream = format!("grund-account-{account_id}-snapshot");
-    let mut snapshots = 0i64;
-    for _ in 0..50 {
-        snapshots = sqlx::query_scalar("SELECT count(*) FROM es_events WHERE stream_id = $1")
-            .bind(&snapshot_stream)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        if snapshots >= 2 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    assert!(
-        snapshots >= 2,
-        "expected snapshots at versions 100 and 200, found {snapshots}"
-    );
+    let version: i64 = sqlx::query_scalar(
+        "SELECT version FROM mire_snapshots WHERE tenant='grund' AND stream_id=$1 AND schema_version=1",
+    )
+    .bind(format!("grund-account-{account_id}"))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(version, 200);
 
     let full = events
         .load::<Account>(&account_id.to_string())
@@ -644,12 +679,7 @@ fn machine_key(byte: u8) -> grund_domain::machine::MachineKey {
     grund_domain::machine::MachineKey::from_bytes(&[byte; 32]).unwrap()
 }
 
-async fn machine(
-    events: &EventStore,
-    pool: grund_domain::machine::Pool,
-    name: &str,
-    key: u8,
-) -> Uuid {
+async fn machine(events: &Log, pool: grund_domain::machine::Pool, name: &str, key: u8) -> Uuid {
     let machine_id = Uuid::now_v7();
     let mut work = Work::begin(events, Uuid::now_v7(), "test").await.unwrap();
     work.machine(
@@ -776,9 +806,9 @@ async fn a_lease_moves_a_machine_into_the_lessee_pool_and_back_out(pool: PgPool)
     .unwrap();
     assert_eq!(returning_owner, Some(organisation_id));
     let persisted_owner: Option<Uuid> = sqlx::query_scalar(
-        "SELECT (data->>'organisation_id')::uuid FROM es_events \
+        "SELECT (data->>'organisation_id')::uuid FROM mire_events \
          WHERE stream_id=$1 AND data->>'type'='lease_ended' \
-         ORDER BY stream_version DESC LIMIT 1",
+         ORDER BY version DESC LIMIT 1",
     )
     .bind(format!("grund-machine-{machine_id}"))
     .fetch_optional(&pool)
@@ -1002,8 +1032,8 @@ async fn migration_42_applies_after_the_existing_43_or_newer_ledger(pool: PgPool
             .collect(),
     );
     baseline.run(&pool).await.unwrap();
-    let events = EventStore::new(pool.clone());
-    events.migrate().await.unwrap();
+    let events = Log::new(pool.clone());
+    events.prepare().await.unwrap();
     let username = name("pre42");
     let account_id = register(&events, &username).await;
     let before: Vec<(i64, Vec<u8>)> = sqlx::query_as(
@@ -1079,8 +1109,8 @@ async fn migration_45_extends_the_existing_44_credential_ledger_without_rewritin
             .collect(),
     );
     baseline.run(&pool).await.unwrap();
-    let events = EventStore::new(pool.clone());
-    events.migrate().await.unwrap();
+    let events = Log::new(pool.clone());
+    events.prepare().await.unwrap();
     let actor = register(&events, &name("pre45")).await;
     let org: Uuid =
         sqlx::query_scalar("SELECT organisation_id FROM grund_memberships WHERE account_id=$1")

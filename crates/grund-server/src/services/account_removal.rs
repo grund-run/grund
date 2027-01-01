@@ -18,14 +18,14 @@ use crate::{config::BillingArgs, services::billing};
 /// alone, so it runs inside `grund serve` and in a one-off command.
 pub struct Remover {
     pool: sqlx::PgPool,
-    events: mire::EventStore,
+    events: grund_store::eventing::Log,
     billing_epoch: Option<Uuid>,
 }
 
 impl Remover {
     pub fn new(pool: sqlx::PgPool, billing: &BillingArgs) -> Self {
         Self {
-            events: mire::EventStore::new(pool.clone()),
+            events: grund_store::eventing::Log::new(pool.clone()),
             pool,
             billing_epoch: billing.billing_epoch.filter(|_| billing.enabled()),
         }

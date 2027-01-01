@@ -10,8 +10,8 @@ pub enum SignupMode {
     /// Anyone may sign up; the verification link is mailed at once.
     #[default]
     Open,
-    /// A sign-up waits for an admin. Nothing is mailed to its address until
-    /// an admin accepts it; then the verification link is.
+    /// An admin must allow the email before registration. Neither the
+    /// request nor its approval creates an account or sends mail.
     Approval,
     /// Only invitations create accounts.
     Closed,
@@ -33,8 +33,8 @@ impl SignupMode {
 #[derive(Clone, Debug, Default, Args)]
 pub struct SignupArgs {
     /// Who may sign up without an invitation, in `multi` mode: `open`,
-    /// `approval` (an admin accepts each sign-up before anything is mailed
-    /// to it) or `closed`. Invited people never wait. Default: open, or
+    /// `approval` (an admin allows the email before registration) or
+    /// `closed`. Invited people never wait. Default: open, or
     /// closed when GRUND_SIGNUP_ENABLED=false.
     #[arg(long, env = "GRUND_SIGNUP_MODE", value_enum)]
     pub signup_mode: Option<SignupMode>,

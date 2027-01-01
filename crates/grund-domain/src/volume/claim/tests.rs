@@ -60,6 +60,31 @@ fn a_historic_request_is_a_claim_by_its_app_and_retains_by_default() {
 }
 
 #[test]
+fn replaying_claim_history_preserves_placement_and_custody() {
+    let mut volume = requested();
+    let custody = volume.custody_app_id;
+    let history = serde_json::json!([
+        {"type": "named", "name": "shop-db-data", "named_at": at()},
+        {"type": "reclaim_set", "reclaim": "delete", "set_at": at()},
+        {"type": "unclaimed", "reason": "service_removed", "unclaimed_at": at()},
+        {"type": "freed", "freed_at": at()},
+        {"type": "claimed", "claimed_at": at(), "claim": {
+            "app_id": Uuid::from_u128(5), "mount": "pgdata", "path": "/data"
+        }}
+    ]);
+    for event in serde_json::from_value::<Vec<VolumeEvent>>(history).unwrap() {
+        volume.apply(&event);
+    }
+    assert_eq!(volume.volume_name.as_deref(), Some("shop-db-data"));
+    assert_eq!(volume.reclaim, Reclaim::Delete);
+    assert_eq!(volume.app_id, Some(Uuid::from_u128(5)));
+    assert_eq!(volume.name, "pgdata");
+    assert_eq!(volume.last_claim, None);
+    assert_eq!(volume.machine_id, Some(Uuid::from_u128(3)));
+    assert_eq!(volume.custody_app_id, custody);
+}
+
+#[test]
 fn a_name_is_given_once_and_never_changes() {
     let mut volume = requested();
     let name = |name: &str| VolumeCommand::Name {

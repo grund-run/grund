@@ -1838,8 +1838,8 @@ mod hosted_loss_tests {
     ) -> anyhow::Result<()> {
         use crate::work::{Work, WorkError};
         use grund_domain::app::{AppCommand, AppError};
-        let events = mire::EventStore::new(pool.clone());
-        events.migrate().await?;
+        crate::migrate(&pool).await?;
+        let events = crate::eventing::Log::new(pool.clone());
         let (app, org, stack) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         let mut work = Work::begin(&events, Uuid::now_v7(), "test").await?;
         work.app(

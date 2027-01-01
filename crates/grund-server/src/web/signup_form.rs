@@ -17,6 +17,7 @@ const TOO_FAST: &str = "That was quicker than anyone types. Check the form and s
 const EXPIRED: &str = "This form expired. Submit it again.";
 
 pub struct SignupPage<'a> {
+    pub request_only: bool,
     pub csrf: &'a str,
     pub started: &'a str,
     pub username: &'a str,
@@ -32,6 +33,7 @@ pub fn fresh_stamp(state: &State) -> String {
 
 /// How the form is shown: its status, its stamp and a banner.
 pub struct Page<'a> {
+    pub request_only: bool,
     pub status: StatusCode,
     pub started: &'a str,
     pub error: &'a str,
@@ -48,6 +50,7 @@ pub fn signup_page(
         browser,
         page.status,
         crate::templates::compiled::pages::signup::render(&SignupPage {
+            request_only: page.request_only,
             csrf: &csrf,
             started: page.started,
             username: &form.username,
@@ -70,6 +73,10 @@ pub fn screen(
     let minimum = state.config.signup_guard.signup_min_fill_seconds;
     let unprocessable = |started: &str, error| {
         let page = Page {
+            request_only: state.config.signup.mode()
+                == crate::signup_approval::mode::SignupMode::Approval
+                && form.username.is_empty()
+                && form.password.is_empty(),
             status: StatusCode::UNPROCESSABLE_ENTITY,
             started,
             error,

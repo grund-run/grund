@@ -39,8 +39,8 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = { version = "0.3", features = ["std"] }
 hex = "0.4"
 hmac = "0.12"
-mire = "=0.3.1"
-mire-sagas = "=0.3.1"
+mire = "=0.8.3"
+mire-sagas = "=0.8.3"
 nostatus = { version = "=0.1.1", default-features = false }
 notmad = "0.14"
 opentelemetry = { version = "=0.33.0", default-features = false, features = ["trace"] }

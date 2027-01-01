@@ -1,17 +1,17 @@
 use chrono::Utc;
 use grund_config::names::Username;
 use grund_domain::organisation::{OrganisationCommand, OrganisationKind};
+use grund_store::eventing::Log;
 use grund_store::{
     organisation_secrets::{self as secrets, Envelope},
     work::Work,
 };
-use mire::EventStore;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 pub async fn organisation(pool: &PgPool) -> Uuid {
     grund_store::migrate(pool).await.unwrap();
-    let events = EventStore::new(pool.clone());
+    let events = Log::new(pool.clone());
     let organisation_id = Uuid::now_v7();
     let slug = format!("secrets-{}", &Uuid::now_v7().simple().to_string()[20..]);
     let mut work = Work::begin(&events, Uuid::now_v7(), "test").await.unwrap();

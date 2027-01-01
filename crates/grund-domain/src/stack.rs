@@ -292,7 +292,7 @@ impl mire::Aggregate for Stack {
 
 impl mire::Snapshot for Stack {
     const SNAPSHOT_VERSION: i32 = 1;
-    const SNAPSHOT_FREQUENCY: i64 = 100;
+    const SNAPSHOT_FREQUENCY: u64 = 100;
 }
 
 /// Commands serialize lifecycle intent; deletion may supersede unfinished work.
@@ -352,6 +352,8 @@ pub enum Error {
 }
 
 impl mire::Command for Command {
+    const KIND: &'static str = "grund-stack.command";
+
     type Aggregate = Stack;
     type Error = Error;
     type Events = Vec<Event>;

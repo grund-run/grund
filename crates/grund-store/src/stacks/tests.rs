@@ -1,4 +1,5 @@
 use super::*;
+use crate::eventing::Log;
 use chrono::DateTime;
 use grund_domain::{
     app::{AppCommand, Release, ReleaseSource},
@@ -6,9 +7,8 @@ use grund_domain::{
 };
 use std::collections::BTreeMap;
 
-async fn fixture(
-    pool: &sqlx::PgPool,
-) -> anyhow::Result<(mire::EventStore, Uuid, Uuid, Revision, Operation)> {
+async fn fixture(pool: &sqlx::PgPool) -> anyhow::Result<(Log, Uuid, Uuid, Revision, Operation)> {
+    crate::migrate(pool).await?;
     let (org, id, app) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     let at = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
     sqlx::query("INSERT INTO grund_organisations(organisation_id,slug,kind,created_at,stream_version) VALUES($1,'stack-history','personal',$2,1)")
@@ -66,8 +66,7 @@ async fn fixture(
         halting: false,
         delete_volumes: false,
     };
-    let events = mire::EventStore::new(pool.clone());
-    events.migrate().await?;
+    let events = Log::new(pool.clone());
     let mut work = crate::work::Work::begin(&events, Uuid::now_v7(), "test").await?;
     work.stack(
         id,
@@ -222,7 +221,14 @@ async fn a_long_stack_operation_hydrates_identically_from_snapshot_and_history(
     work.commit().await?;
     let full = events.load::<Stack>(&id.to_string()).await?.unwrap();
     assert_eq!(full.version, 112);
-    events.save_snapshot(&full).await?;
+    let snapshot: i64 = sqlx::query_scalar(
+        "SELECT version FROM mire_snapshots WHERE tenant='grund' AND stream_id=$1 AND schema_version=$2",
+    )
+    .bind(format!("grund-stack-{id}"))
+    .bind(<Stack as mire::Snapshot>::SNAPSHOT_VERSION)
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(snapshot, full.version);
     let cached = events
         .load_snapshotted::<Stack>(&id.to_string())
         .await?

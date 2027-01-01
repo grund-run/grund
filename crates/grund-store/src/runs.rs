@@ -1,9 +1,11 @@
 //! Version-guarded run read models and erasable argument bodies.
 
 use grund_domain::run::{Event, Run};
-use mire::{Aggregate, HandledEvent, TransactionalEventHandler};
+use mire::Aggregate;
 use sqlx::{PgConnection, PgExecutor, types::Json};
 use uuid::Uuid;
+
+use crate::delivery::{Model, PageEvent};
 
 #[cfg(test)]
 #[path = "runs_tests.rs"]
@@ -141,15 +143,16 @@ pub async fn sweep(executor: impl PgExecutor<'_>) -> Result<(), sqlx::Error> {
 
 pub const SUBSCRIPTION: &str = "grund-run-read-model-v1";
 pub struct Projection;
-impl TransactionalEventHandler for Projection {
+impl Model for Projection {
     type Aggregate = Run;
-    async fn handle(
+
+    async fn apply(
         &self,
-        event: HandledEvent<Event>,
+        event: PageEvent<Event>,
         connection: &mut PgConnection,
     ) -> anyhow::Result<()> {
-        let id = crate::projections::stream_uuid(event.stream_id(), "grund-run")?;
-        apply(id, event.stream_version(), &event.event, connection).await?;
+        let id = crate::projections::stream_uuid(&event.stream_id, Run::stream_category())?;
+        apply(id, event.version, &event.event, connection).await?;
         Ok(())
     }
 }

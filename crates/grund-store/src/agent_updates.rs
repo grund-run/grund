@@ -5,9 +5,10 @@ use grund_domain::agent_updates::{
     ActiveUpdate, AgentUpdates, Attempt, CompletedUpdate, Event, ProviderUpdateFence, PublicBuild,
     rollout_id, vm::VmAttempt,
 };
-use mire::{HandledEvent, TransactionalEventHandler};
 use sqlx::{Executor, PgConnection, Postgres};
 use uuid::Uuid;
+
+use crate::delivery::{Model, PageEvent};
 
 /// Bump this identity to rebuild the rollout read model from its event stream.
 pub const SUBSCRIPTION: &str = "grund-agent-updates-read-model-v1";
@@ -346,20 +347,20 @@ pub async fn apply_agent_updates(
 /// Transactional catch-up uses exactly the projection used by `Work`.
 pub struct AgentUpdatesProjection;
 
-impl TransactionalEventHandler for AgentUpdatesProjection {
+impl Model for AgentUpdatesProjection {
     type Aggregate = AgentUpdates;
 
-    async fn handle(
+    async fn apply(
         &self,
-        event: HandledEvent<Event>,
+        event: PageEvent<Event>,
         connection: &mut PgConnection,
     ) -> anyhow::Result<()> {
         let id = crate::projections::stream_uuid(
-            event.stream_id(),
+            &event.stream_id,
             grund_domain::agent_updates::CATEGORY,
         )?;
         anyhow::ensure!(id == rollout_id(), "unexpected agent rollout stream");
-        apply_agent_updates(event.stream_version(), &event.event, connection).await?;
+        apply_agent_updates(event.version, &event.event, connection).await?;
         Ok(())
     }
 }
@@ -367,6 +368,7 @@ impl TransactionalEventHandler for AgentUpdatesProjection {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::eventing::Log;
     use grund_domain::agent_updates::Command;
     use mire::Command as _;
     use sqlx::PgPool;
@@ -529,7 +531,7 @@ mod tests {
     }
 
     async fn transact(
-        events: &mire::EventStore,
+        events: &Log,
         command: Command,
     ) -> Result<Vec<Event>, crate::work::WorkError> {
         let mut work = crate::work::Work::begin(events, Uuid::now_v7(), "test").await?;
@@ -543,7 +545,7 @@ mod tests {
         pool: PgPool,
     ) {
         crate::migrate(&pool).await.unwrap();
-        let events = mire::EventStore::new(pool.clone());
+        let events = Log::new(pool.clone());
         let at = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
         let (first, second) = tokio::join!(
             transact(&events, Command::Initialize { at }),
@@ -584,16 +586,17 @@ mod tests {
         ));
         let (state, _) = get(&pool).await.unwrap().unwrap();
         assert!(state.active.is_some());
-        let streams: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM es_streams WHERE stream_id = $1")
-                .bind(format!(
-                    "{}-{}",
-                    grund_domain::agent_updates::CATEGORY,
-                    rollout_id()
-                ))
-                .fetch_one(&pool)
-                .await
-                .unwrap();
+        let streams: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM mire_streams WHERE tenant='grund' AND stream_id = $1",
+        )
+        .bind(format!(
+            "{}-{}",
+            grund_domain::agent_updates::CATEGORY,
+            rollout_id()
+        ))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
         assert_eq!(streams, 1);
     }
 
@@ -602,7 +605,7 @@ mod tests {
         pool: PgPool,
     ) {
         crate::migrate(&pool).await.unwrap();
-        let events = mire::EventStore::new(pool.clone());
+        let events = Log::new(pool.clone());
         let at = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
         transact(&events, Command::Initialize { at }).await.unwrap();
         let mut work = crate::work::Work::begin(&events, Uuid::now_v7(), "test")
@@ -618,7 +621,15 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        events.save_snapshot(&full).await.unwrap();
+        let snapshot: i64 = sqlx::query_scalar(
+            "SELECT version FROM mire_snapshots WHERE tenant='grund' AND stream_id=$1 AND schema_version=$2",
+        )
+        .bind(format!("{}-{}", grund_domain::agent_updates::CATEGORY, rollout_id()))
+        .bind(<AgentUpdates as mire::Snapshot>::SNAPSHOT_VERSION)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(snapshot, full.version);
         let snapshotted = events
             .load_snapshotted::<AgentUpdates>(&rollout_id().to_string())
             .await
@@ -634,7 +645,7 @@ mod tests {
         pool: PgPool,
     ) {
         crate::migrate(&pool).await.unwrap();
-        let events = mire::EventStore::new(pool.clone());
+        let events = Log::new(pool.clone());
         let at = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
         let machine_id = Uuid::now_v7();
         transact(&events, Command::Initialize { at }).await.unwrap();
@@ -734,7 +745,7 @@ mod tests {
     #[sqlx::test(migrations = false)]
     async fn migration_hold_and_begin_serialize_with_exactly_one_winner(pool: PgPool) {
         crate::migrate(&pool).await.unwrap();
-        let events = mire::EventStore::new(pool.clone());
+        let events = Log::new(pool.clone());
         let at = Utc::now();
         let machine_id = Uuid::now_v7();
         let migration_id = Uuid::now_v7();
@@ -804,7 +815,7 @@ mod tests {
         pool: PgPool,
     ) {
         crate::migrate(&pool).await.unwrap();
-        let events = mire::EventStore::new(pool.clone());
+        let events = Log::new(pool.clone());
         let at = Utc::now();
         let machine_id = Uuid::now_v7();
         transact(&events, Command::Initialize { at }).await.unwrap();
@@ -865,7 +876,7 @@ mod tests {
         .await
         .unwrap();
         work.commit().await.unwrap();
-        let restarted = mire::EventStore::new(pool.clone());
+        let restarted = Log::new(pool.clone());
         let root = restarted
             .load::<AgentUpdates>(&rollout_id().to_string())
             .await
@@ -1111,25 +1122,27 @@ mod tests {
     ) {
         use grund_domain::agent_updates::{Error, vm};
         crate::migrate(&pool).await.unwrap();
-        let events = mire::EventStore::new(pool.clone());
+        let events = Log::new(pool.clone());
         let at = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
         let mut a = vm_fixture(at);
-        let mut id_buffer = [0; 36];
-        let mut root = mire::AggregateRoot::<AgentUpdates>::new(
-            rollout_id().hyphenated().encode_lower(&mut id_buffer),
-        );
-        root.record_many(vec![
-            Event::Initialized { at },
-            Event::VmTransitioned {
-                attempt: a.clone(),
-                at,
-            },
-        ]);
-        let mut work = crate::work::Work::begin(&events, Uuid::now_v7(), "test")
-            .await
+        let id = rollout_id().to_string();
+        let mut batch = events.begin().await.unwrap();
+        let initial = batch.load::<AgentUpdates>(&id).await.unwrap();
+        batch
+            .stage::<AgentUpdates>(
+                &id,
+                initial.version,
+                &[
+                    Event::Initialized { at },
+                    Event::VmTransitioned {
+                        attempt: a.clone(),
+                        at,
+                    },
+                ],
+                mire::EventMetadata::new().with_actor("test"),
+            )
             .unwrap();
-        work.scope().save(&mut root).await.unwrap();
-        work.commit().await.unwrap();
+        batch.commit().await.unwrap();
         let mut work = crate::work::Work::begin(&events, Uuid::now_v7(), "test")
             .await
             .unwrap();
@@ -1157,15 +1170,20 @@ mod tests {
         drop(work);
         a.authorized_at = Some(at);
         a.phase = vm::Phase::Quiescing;
-        root.record_many(vec![Event::VmTransitioned {
-            attempt: a.clone(),
-            at,
-        }]);
-        let mut work = crate::work::Work::begin(&events, Uuid::now_v7(), "test")
-            .await
+        let mut batch = events.begin().await.unwrap();
+        let prepared = batch.load::<AgentUpdates>(&id).await.unwrap();
+        batch
+            .stage::<AgentUpdates>(
+                &id,
+                prepared.version,
+                &[Event::VmTransitioned {
+                    attempt: a.clone(),
+                    at,
+                }],
+                mire::EventMetadata::new().with_actor("test"),
+            )
             .unwrap();
-        work.scope().save(&mut root).await.unwrap();
-        work.commit().await.unwrap();
+        batch.commit().await.unwrap();
         let mut work = crate::work::Work::begin(&events, Uuid::now_v7(), "test")
             .await
             .unwrap();

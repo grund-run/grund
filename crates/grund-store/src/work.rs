@@ -1,16 +1,12 @@
-//! The unit of work: one transaction that records events, applies their read
-//! models and writes whatever plain rows go with them, committed once
-//! (skills `event-sourcing` §4, DECISIONS D-7).
+//! One business transaction stays prepared until all native event decisions
+//! have receipts. Its projections, credentials and outbox become visible together.
 //!
-//! A command is decided purely (`mire::Command::handle`), its events are
-//! recorded and saved, and each event is projected at its stream version, all
-//! before the commit. Aggregates load from their latest snapshot after an
-//! explicit row lock, so writers to one stream queue instead of conflicting.
-//! Snapshots are written after the commit, best-effort: a failed snapshot costs
-//! a longer load later, never the write that triggered it.
+//! Commands decide against the locked stream, including events already
+//! staged in this batch. Each event is projected at its stream version so
+//! later decisions see the updated read models before commit.
 
 use grund_domain::{
-    account::{Account, AccountCommand, AccountError, AccountEvent},
+    account::{AccountCommand, AccountError, AccountEvent},
     agent_updates::{
         ActiveUpdate, AgentUpdates, Command as AgentUpdatesCommand, Error as AgentUpdatesError,
         Event as AgentUpdatesEvent, rollout_id, vm,
@@ -22,11 +18,14 @@ use grund_domain::{
     stack::{Command as StackCommand, Error as StackError, Event as StackEvent, Stack},
     volume::{Volume, VolumeCommand, VolumeError, VolumeEvent},
 };
-use mire::{AggregateRoot, EventMetadata, EventStore, EventStoreError, Snapshot, TransactionScope};
+use mire::{Command, EventMetadata, Snapshot};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::projections;
+use crate::{
+    eventing::{Batch, Failure, Loaded, Log},
+    projections,
+};
 
 /// Why a unit of work failed.
 #[derive(Debug, thiserror::Error)]
@@ -50,7 +49,7 @@ pub enum WorkError {
     #[error(transparent)]
     Run(#[from] grund_domain::run::Error),
     #[error("event store: {0}")]
-    Events(#[from] EventStoreError),
+    Events(#[from] Failure),
     #[error("database: {0}")]
     Database(#[from] sqlx::Error),
 }
@@ -59,8 +58,9 @@ impl WorkError {
     /// The unique index this write collided with, when that is the failure.
     pub fn unique_violation(&self) -> Option<String> {
         let database = match self {
-            WorkError::Database(error) => error.as_database_error(),
-            WorkError::Events(EventStoreError::Database(error)) => error.as_database_error(),
+            WorkError::Database(error) | WorkError::Events(Failure::Database(error)) => {
+                error.as_database_error()
+            }
             _ => None,
         }?;
         (database.code().as_deref() == Some("23505"))
@@ -68,47 +68,45 @@ impl WorkError {
     }
 }
 
-enum Touched {
-    Account(Uuid, Account, i64, i64),
-    AgentUpdates(Uuid, Box<AgentUpdates>, i64, i64),
-    Organisation(Uuid, Organisation, i64, i64),
-    Machine(Uuid, Machine, i64, i64),
-    App(Uuid, App, i64, i64),
-    Domain(Uuid, Domain, i64, i64),
-    Volume(Uuid, Volume, i64, i64),
-    Stack(Uuid, Stack, i64, i64),
-}
-
 /// A transaction spanning the event log, the read models and plain tables.
 pub struct Work<'a> {
-    store: &'a EventStore,
-    scope: TransactionScope<'a>,
+    scope: Batch<'a>,
     metadata: EventMetadata,
-    touched: Vec<Touched>,
-    run_changed: bool,
     stack_owner: Option<Uuid>,
 }
 
 impl<'a> Work<'a> {
     /// Opens a transaction. `correlation_id` (usually the request id) and
     /// `actor` are recorded as metadata on every event.
-    pub async fn begin(
-        store: &'a EventStore,
-        correlation_id: Uuid,
-        actor: &str,
-    ) -> Result<Self, WorkError> {
+    pub async fn begin(log: &'a Log, correlation_id: Uuid, actor: &str) -> Result<Self, WorkError> {
         Ok(Self {
-            store,
-            scope: store.begin_transaction().await?,
-            metadata: EventMetadata {
-                correlation_id: Some(correlation_id),
-                causation_id: None,
-                actor: Some(actor.to_string()),
-            },
-            touched: Vec::new(),
-            run_changed: false,
+            scope: log.begin().await?,
+            metadata: EventMetadata::new()
+                .with_correlation_id(correlation_id)
+                .with_actor(actor),
             stack_owner: None,
         })
+    }
+
+    async fn decide<A, C>(
+        &mut self,
+        id: Uuid,
+        command: C,
+    ) -> Result<(i64, Vec<A::Event>), WorkError>
+    where
+        A: Snapshot + 'static,
+        C: Command<Aggregate = A, Events = Vec<A::Event>>,
+        WorkError: From<C::Error>,
+    {
+        let mut buffer = Uuid::encode_buffer();
+        let id = id.as_hyphenated().encode_lower(&mut buffer);
+        let root = self.scope.load_snapshotted::<A>(id).await?;
+        let events = command.handle(&root.state)?;
+        if !events.is_empty() {
+            self.scope
+                .stage::<A>(id, root.version, &events, self.metadata.clone())?;
+        }
+        Ok((root.version, events))
     }
     /// Saves a bounded run lifecycle and its inline projection in this transaction.
     pub async fn run(
@@ -116,53 +114,26 @@ impl<'a> Work<'a> {
         id: Uuid,
         command: grund_domain::run::Command,
     ) -> Result<Vec<grund_domain::run::Event>, WorkError> {
-        let mut root = self
-            .scope
-            .load_or_default_for_update::<grund_domain::run::Run>(&id.to_string())
-            .await?;
-        let base = root.version;
-        let events = mire::Command::handle(command, &root.state)?;
-        if events.is_empty() {
-            return Ok(events);
-        }
-        root.set_metadata(self.metadata.clone());
-        root.record_many(events.clone());
-        self.scope.save(&mut root).await?;
-        self.run_changed = true;
+        let (base, events) = self.decide(id, command).await?;
         for (offset, event) in events.iter().enumerate() {
-            crate::runs::apply(id, base + 1 + offset as i64, event, self.scope.tx()).await?;
+            crate::runs::apply(id, base + 1 + offset as i64, event, self.sql()).await?;
         }
         Ok(events)
     }
 
-    /// Decides `command` against the account's current state, then records,
-    /// saves and projects the events it produced. Returns those events; none
+    /// Decides `command` against the account's current state, then stages
+    /// and projects the events it produced. Returns those events; none
     /// means the command was already satisfied.
     pub async fn account(
         &mut self,
         account_id: Uuid,
         command: AccountCommand,
     ) -> Result<Vec<AccountEvent>, WorkError> {
-        let mut root = self.load::<Account>(account_id).await?;
-        let base = root.version;
-        let events = mire::Command::handle(command, &root.state)?;
-        if events.is_empty() {
-            return Ok(events);
-        }
-        root.set_metadata(self.metadata.clone());
-        root.record_many(events.clone());
-        self.scope.save(&mut root).await?;
+        let (base, events) = self.decide(account_id, command).await?;
         for (offset, event) in events.iter().enumerate() {
-            projections::apply_account(
-                account_id,
-                base + 1 + offset as i64,
-                event,
-                self.scope.tx(),
-            )
-            .await?;
+            projections::apply_account(account_id, base + 1 + offset as i64, event, self.sql())
+                .await?;
         }
-        self.touched
-            .push(Touched::Account(account_id, root.state, base, root.version));
         Ok(events)
     }
 
@@ -172,30 +143,16 @@ impl<'a> Work<'a> {
         organisation_id: Uuid,
         command: OrganisationCommand,
     ) -> Result<Vec<OrganisationEvent>, WorkError> {
-        let mut root = self.load::<Organisation>(organisation_id).await?;
-        let base = root.version;
-        let events = mire::Command::handle(command, &root.state)?;
-        if events.is_empty() {
-            return Ok(events);
-        }
-        root.set_metadata(self.metadata.clone());
-        root.record_many(events.clone());
-        self.scope.save(&mut root).await?;
+        let (base, events) = self.decide(organisation_id, command).await?;
         for (offset, event) in events.iter().enumerate() {
             projections::apply_organisation(
                 organisation_id,
                 base + 1 + offset as i64,
                 event,
-                self.scope.tx(),
+                self.sql(),
             )
             .await?;
         }
-        self.touched.push(Touched::Organisation(
-            organisation_id,
-            root.state,
-            base,
-            root.version,
-        ));
         Ok(events)
     }
 
@@ -322,26 +279,11 @@ impl<'a> Work<'a> {
         machine_id: Uuid,
         command: MachineCommand,
     ) -> Result<Vec<MachineEvent>, WorkError> {
-        let mut root = self.load::<Machine>(machine_id).await?;
-        let base = root.version;
-        let events = mire::Command::handle(command, &root.state)?;
-        if events.is_empty() {
-            return Ok(events);
-        }
-        root.set_metadata(self.metadata.clone());
-        root.record_many(events.clone());
-        self.scope.save(&mut root).await?;
+        let (base, events) = self.decide(machine_id, command).await?;
         for (offset, event) in events.iter().enumerate() {
-            projections::apply_machine(
-                machine_id,
-                base + 1 + offset as i64,
-                event,
-                self.scope.tx(),
-            )
-            .await?;
+            projections::apply_machine(machine_id, base + 1 + offset as i64, event, self.sql())
+                .await?;
         }
-        self.touched
-            .push(Touched::Machine(machine_id, root.state, base, root.version));
         Ok(events)
     }
 
@@ -381,23 +323,23 @@ impl<'a> Work<'a> {
             }
         }
         let (events, ()) = self
-            .app_decide(app_id, |app| {
-                mire::Command::handle(command, app).map(|events| (events, ()))
-            })
+            .app_decide(app_id, |app| command.handle(app).map(|events| (events, ())))
             .await?;
         Ok(events)
     }
 
     /// Loads the app under its stream lock, lets `decide` choose the events
     /// from its current state (a pure decision, such as the reconciler's),
-    /// then records, saves and projects them. `decide` also returns whatever
+    /// then stages and projects them. `decide` also returns whatever
     /// else it found, for the caller.
     pub async fn app_decide<T>(
         &mut self,
         app_id: Uuid,
         decide: impl FnOnce(&App) -> Result<(Vec<AppEvent>, T), AppError>,
     ) -> Result<(Vec<AppEvent>, T), WorkError> {
-        let mut root = self.load::<App>(app_id).await?;
+        let mut buffer = Uuid::encode_buffer();
+        let id = app_id.as_hyphenated().encode_lower(&mut buffer);
+        let root = self.scope.load_snapshotted::<App>(id).await?;
         if let Some(stack_id) = root.state.stack_owner
             && Some(stack_id) != self.stack_owner
         {
@@ -408,15 +350,11 @@ impl<'a> Work<'a> {
         if events.is_empty() {
             return Ok((events, found));
         }
-        root.set_metadata(self.metadata.clone());
-        root.record_many(events.clone());
-        self.scope.save(&mut root).await?;
+        self.scope
+            .stage::<App>(id, base, &events, self.metadata.clone())?;
         for (offset, event) in events.iter().enumerate() {
-            crate::apps::apply_app(app_id, base + 1 + offset as i64, event, self.scope.tx())
-                .await?;
+            crate::apps::apply_app(app_id, base + 1 + offset as i64, event, self.sql()).await?;
         }
-        self.touched
-            .push(Touched::App(app_id, root.state, base, root.version));
         Ok((events, found))
     }
 
@@ -436,20 +374,10 @@ impl<'a> Work<'a> {
         id: Uuid,
         command: StackCommand,
     ) -> Result<Vec<StackEvent>, WorkError> {
-        let mut root = self.load::<Stack>(id).await?;
-        let base = root.version;
-        let events = mire::Command::handle(command, &root.state)?;
-        if events.is_empty() {
-            return Ok(events);
-        }
-        root.set_metadata(self.metadata.clone());
-        root.record_many(events.clone());
-        self.scope.save(&mut root).await?;
+        let (base, events) = self.decide(id, command).await?;
         for (offset, event) in events.iter().enumerate() {
-            crate::stacks::apply(id, base + 1 + offset as i64, event, self.scope.tx()).await?;
+            crate::stacks::apply(id, base + 1 + offset as i64, event, self.sql()).await?;
         }
-        self.touched
-            .push(Touched::Stack(id, root.state, base, root.version));
         Ok(events)
     }
 
@@ -459,26 +387,11 @@ impl<'a> Work<'a> {
         volume_id: Uuid,
         command: VolumeCommand,
     ) -> Result<Vec<VolumeEvent>, WorkError> {
-        let mut root = self.load::<Volume>(volume_id).await?;
-        let base = root.version;
-        let events = mire::Command::handle(command, &root.state)?;
-        if events.is_empty() {
-            return Ok(events);
-        }
-        root.set_metadata(self.metadata.clone());
-        root.record_many(events.clone());
-        self.scope.save(&mut root).await?;
+        let (base, events) = self.decide(volume_id, command).await?;
         for (offset, event) in events.iter().enumerate() {
-            crate::volumes::apply_volume(
-                volume_id,
-                base + 1 + offset as i64,
-                event,
-                self.scope.tx(),
-            )
-            .await?;
+            crate::volumes::apply_volume(volume_id, base + 1 + offset as i64, event, self.sql())
+                .await?;
         }
-        self.touched
-            .push(Touched::Volume(volume_id, root.state, base, root.version));
         Ok(events)
     }
 
@@ -492,26 +405,11 @@ impl<'a> Work<'a> {
         domain_id: Uuid,
         command: DomainCommand,
     ) -> Result<Vec<DomainEvent>, WorkError> {
-        let mut root = self.load::<Domain>(domain_id).await?;
-        let base = root.version;
-        let events = mire::Command::handle(command, &root.state)?;
-        if events.is_empty() {
-            return Ok(events);
-        }
-        root.set_metadata(self.metadata.clone());
-        root.record_many(events.clone());
-        self.scope.save(&mut root).await?;
+        let (base, events) = self.decide(domain_id, command).await?;
         for (offset, event) in events.iter().enumerate() {
-            crate::domains::apply_domain(
-                domain_id,
-                base + 1 + offset as i64,
-                event,
-                self.scope.tx(),
-            )
-            .await?;
+            crate::domains::apply_domain(domain_id, base + 1 + offset as i64, event, self.sql())
+                .await?;
         }
-        self.touched
-            .push(Touched::Domain(domain_id, root.state, base, root.version));
         Ok(events)
     }
     /// Loads a machine for a lifecycle precondition without recording effects.
@@ -601,14 +499,15 @@ impl<'a> Work<'a> {
 
     /// Loads the singleton after an advisory lock that also serializes creation.
     pub async fn load_agent_updates(&mut self) -> Result<AgentUpdates, WorkError> {
-        Ok(self.load_agent_updates_root().await?.state)
+        self.lock_agent_updates().await?;
+        Ok(self.load::<AgentUpdates>(rollout_id()).await?.state)
     }
 
-    async fn load_agent_updates_root(&mut self) -> Result<AggregateRoot<AgentUpdates>, WorkError> {
+    async fn lock_agent_updates(&mut self) -> Result<(), WorkError> {
         sqlx::query("SELECT pg_advisory_xact_lock(7428173965021841::bigint)")
-            .execute(&mut **self.scope.tx())
+            .execute(&mut **self.sql())
             .await?;
-        self.load::<AgentUpdates>(rollout_id()).await
+        Ok(())
     }
 
     /// Decides and projects an implicit singleton command in this transaction.
@@ -616,7 +515,10 @@ impl<'a> Work<'a> {
         &mut self,
         command: AgentUpdatesCommand,
     ) -> Result<Vec<AgentUpdatesEvent>, WorkError> {
-        let mut root = self.load_agent_updates_root().await?;
+        self.lock_agent_updates().await?;
+        let mut buffer = Uuid::encode_buffer();
+        let id = rollout_id().as_hyphenated().encode_lower(&mut buffer);
+        let root = self.scope.load_snapshotted::<AgentUpdates>(id).await?;
         if let AgentUpdatesCommand::Vm(vm::Command::Request { request, .. }) = &command {
             if let Some(receipt) = self
                 .completed_vm_update_request(request.organisation_id, &request.request_hash)
@@ -640,18 +542,18 @@ impl<'a> Work<'a> {
                 let host = sqlx::query_scalar::<_, Uuid>(
                     "SELECT host_machine_id FROM grund_vms WHERE vm_id = $1 AND organisation_id = $2",
                 ).bind(request.vm_id).bind(request.organisation_id)
-                    .fetch_optional(&mut **self.scope.tx()).await?;
+                    .fetch_optional(&mut **self.sql()).await?;
                 if host != Some(request.host_machine_id) {
                     return Err(AgentUpdatesError::StaleFence.into());
                 }
-                crate::agents::lock_generation(self.scope.tx(), request.host_machine_id).await?;
+                crate::agents::lock_generation(self.sql(), request.host_machine_id).await?;
                 let version = sqlx::query_scalar::<_, i64>(
                     "SELECT update_stream_version FROM grund_vms \
                      WHERE vm_id = $1 AND organisation_id = $2 FOR UPDATE",
                 )
                 .bind(request.vm_id)
                 .bind(request.organisation_id)
-                .fetch_optional(&mut **self.scope.tx())
+                .fetch_optional(&mut **self.sql())
                 .await?;
                 if version != Some(request.expected_update_version) {
                     return Err(AgentUpdatesError::StaleFence.into());
@@ -661,7 +563,7 @@ impl<'a> Work<'a> {
         if matches!(&command, AgentUpdatesCommand::Vm(_))
             && let Some(attempt) = root.state.active.as_ref().and_then(ActiveUpdate::vm)
         {
-            crate::agents::lock_generation(self.scope.tx(), attempt.host_machine_id).await?;
+            crate::agents::lock_generation(self.sql(), attempt.host_machine_id).await?;
         }
         let base = root.version;
         let drain_attempt = match &command {
@@ -670,23 +572,18 @@ impl<'a> Work<'a> {
             }
             _ => None,
         };
-        let events = mire::Command::handle(command, &root.state)?;
+        let events = command.handle(&root.state)?;
         if events.is_empty() {
             return Ok(events);
         }
         if let Some(attempt_id) = drain_attempt {
             self.cordon_for_vm_update(attempt_id).await?;
         }
-        root.set_metadata(self.metadata.clone());
-        root.record_many(events.clone());
-        self.scope.save(&mut root).await?;
+        self.scope
+            .stage::<AgentUpdates>(id, base, &events, self.metadata.clone())?;
         for (offset, event) in events.iter().enumerate() {
-            crate::agent_updates::apply_agent_updates(
-                base + 1 + offset as i64,
-                event,
-                self.scope.tx(),
-            )
-            .await?;
+            crate::agent_updates::apply_agent_updates(base + 1 + offset as i64, event, self.sql())
+                .await?;
         }
         for event in &events {
             if let AgentUpdatesEvent::VmCompleted { attempt, at } = event {
@@ -702,12 +599,6 @@ impl<'a> Work<'a> {
                 .await?;
             }
         }
-        self.touched.push(Touched::AgentUpdates(
-            rollout_id(),
-            Box::new(root.state),
-            base,
-            root.version,
-        ));
         Ok(events)
     }
 
@@ -722,7 +613,7 @@ impl<'a> Work<'a> {
         at: chrono::DateTime<chrono::Utc>,
     ) -> Result<(), WorkError> {
         crate::agent_updates::record_update_observation(
-            self.scope.tx(),
+            self.sql(),
             machine_id,
             registration_key,
             boot_id,
@@ -739,7 +630,7 @@ impl<'a> Work<'a> {
         &mut self,
         machine_id: Uuid,
     ) -> Result<Option<crate::agent_updates::UpdateObservation>, WorkError> {
-        Ok(crate::agent_updates::update_observation(&mut **self.scope.tx(), machine_id).await?)
+        Ok(crate::agent_updates::update_observation(&mut **self.sql(), machine_id).await?)
     }
 
     /// Replays a terminal attempt after newer machines have completed.
@@ -747,10 +638,7 @@ impl<'a> Work<'a> {
         &mut self,
         attempt_id: Uuid,
     ) -> Result<Option<grund_domain::agent_updates::Attempt>, WorkError> {
-        Ok(
-            crate::agent_updates::completed_update_attempt(&mut **self.scope.tx(), attempt_id)
-                .await?,
-        )
+        Ok(crate::agent_updates::completed_update_attempt(&mut **self.sql(), attempt_id).await?)
     }
 
     pub async fn completed_vm_update_attempt(
@@ -759,7 +647,7 @@ impl<'a> Work<'a> {
         attempt_id: Uuid,
     ) -> Result<Option<vm::VmAttempt>, WorkError> {
         Ok(crate::agent_updates::completed_vm_update_attempt(
-            &mut **self.scope.tx(),
+            &mut **self.sql(),
             organisation_id,
             attempt_id,
         )
@@ -772,98 +660,38 @@ impl<'a> Work<'a> {
         request_hash: &str,
     ) -> Result<Option<vm::VmAttempt>, WorkError> {
         Ok(crate::agent_updates::completed_vm_update_request(
-            &mut **self.scope.tx(),
+            &mut **self.sql(),
             organisation_id,
             request_hash,
         )
         .await?)
     }
 
-    async fn load<A: Snapshot>(&mut self, id: Uuid) -> Result<AggregateRoot<A>, WorkError> {
-        let id = id.to_string();
-        let stream_id = format!("{}-{id}", A::stream_category());
-        sqlx::query("SELECT 1 FROM es_streams WHERE stream_id = $1 FOR UPDATE")
-            .bind(&stream_id)
-            .execute(&mut **self.scope.tx())
-            .await?;
-        Ok(match self.scope.load_snapshotted::<A>(&id).await? {
-            Some(root) => root,
-            None => AggregateRoot::new(&id),
-        })
+    async fn load<A: Snapshot + 'static>(&mut self, id: Uuid) -> Result<Loaded<A>, WorkError> {
+        let mut buffer = Uuid::encode_buffer();
+        let id = id.as_hyphenated().encode_lower(&mut buffer);
+        Ok(self.scope.load_snapshotted::<A>(id).await?)
     }
 
     /// The transaction, for the plain rows that commit with the events.
     pub fn sql(&mut self) -> &mut Transaction<'static, Postgres> {
-        self.scope.tx()
+        self.scope.sql()
     }
 
-    /// The event transaction, so extensions can record their aggregates and
+    /// The event batch, so extensions can stage their aggregates and
     /// inline projections atomically with core machine and app decisions.
-    pub fn scope(&mut self) -> &mut TransactionScope<'a> {
+    pub fn scope(&mut self) -> &mut Batch<'a> {
         &mut self.scope
     }
 
-    /// Whether this transaction recorded changes through its core aggregate methods.
+    /// Whether this batch has staged events.
     pub fn has_changes(&self) -> bool {
-        self.run_changed || !self.touched.is_empty()
+        self.scope.has_changes()
     }
 
-    /// Commits, then snapshots every aggregate whose version crossed a
-    /// snapshot boundary, in the background.
+    /// Commits the batch, including all inline projections and plain rows.
     pub async fn commit(self) -> Result<(), WorkError> {
-        let Work {
-            store,
-            scope,
-            touched,
-            ..
-        } = self;
-        scope.commit().await?;
-        for touched in touched {
-            match touched {
-                Touched::Account(id, state, before, after) => {
-                    snapshot::<Account>(store, id, state, before, after)
-                }
-                Touched::AgentUpdates(id, state, before, after) => {
-                    snapshot::<AgentUpdates>(store, id, *state, before, after)
-                }
-                Touched::Organisation(id, state, before, after) => {
-                    snapshot::<Organisation>(store, id, state, before, after)
-                }
-                Touched::Machine(id, state, before, after) => {
-                    snapshot::<Machine>(store, id, state, before, after)
-                }
-                Touched::App(id, state, before, after) => {
-                    snapshot::<App>(store, id, state, before, after)
-                }
-                Touched::Domain(id, state, before, after) => {
-                    snapshot::<Domain>(store, id, state, before, after)
-                }
-                Touched::Volume(id, state, before, after) => {
-                    snapshot::<Volume>(store, id, state, before, after)
-                }
-                Touched::Stack(id, state, before, after) => {
-                    snapshot::<Stack>(store, id, state, before, after)
-                }
-            }
-        }
+        self.scope.commit().await?;
         Ok(())
     }
-}
-
-fn snapshot<A: Snapshot + 'static>(store: &EventStore, id: Uuid, state: A, before: i64, after: i64)
-where
-    A::Event: Send,
-{
-    let frequency = A::SNAPSHOT_FREQUENCY;
-    if frequency <= 0 || after / frequency <= before / frequency {
-        return;
-    }
-    let store = store.clone();
-    tokio::spawn(async move {
-        let stream_id = format!("{}-{id}", A::stream_category());
-        let root = AggregateRoot::from_snapshot(stream_id, state, after);
-        if let Err(error) = store.save_snapshot(&root).await {
-            tracing::warn!(error = %error, "snapshot failed; the next load replays more events");
-        }
-    });
 }

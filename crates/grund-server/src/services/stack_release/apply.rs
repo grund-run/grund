@@ -24,7 +24,9 @@ pub(super) async fn replay(
         return Err(Error::IdempotencyConflict.into());
     }
     owned(state, release, &view).await?;
-    Ok(Some(view))
+    Ok(Some(
+        state.stacks().public_receipt(release.org, view).await?,
+    ))
 }
 
 async fn owned(

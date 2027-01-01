@@ -59,6 +59,21 @@ pub struct CapacityWaiting {
 /// A virtual machine's public ID, physical machine ID and lease timestamp.
 pub type VmAlias = (Uuid, Uuid, DateTime<Utc>);
 
+/// Resolve against the customer's history at placement. Extension ordering
+/// does not determine which of several rentals of the same host was in use.
+pub(crate) fn leased_machine_id(
+    machine: Uuid,
+    placed_at: DateTime<Utc>,
+    aliases: &[VmAlias],
+) -> Option<Uuid> {
+    aliases
+        .iter()
+        .filter(|(_, backing, since)| *backing == machine && *since <= placed_at)
+        .max_by_key(|(_, _, since)| *since)
+        .map(|(public, _, _)| *public)
+        .filter(|public| *public != machine)
+}
+
 /// Long-running work owned by an extension.
 pub type ExtensionWorker = Pin<Box<dyn Future<Output = Result<(), MadError>> + Send>>;
 
@@ -66,6 +81,9 @@ pub type ExtensionWorker = Pin<Box<dyn Future<Output = Result<(), MadError>> + S
 pub trait Extension: Send + Sync + 'static {
     /// Its name, for logs.
     fn name(&self) -> &'static str;
+
+    /// Register private stream codecs before recovering interrupted work.
+    fn register_events(&self, _events: &mut grund_store::eventing::Log) {}
 
     /// Routes to merge into the page router, under the same middleware as
     /// the core's pages.

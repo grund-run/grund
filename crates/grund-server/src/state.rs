@@ -18,7 +18,7 @@ use crate::{
 pub struct State {
     pub config: Arc<ServeConfig>,
     pub pool: sqlx::PgPool,
-    pub events: mire::EventStore,
+    pub events: grund_store::eventing::Log,
     pub nats: Option<async_nats::Client>,
     pub secret: Arc<SecretKey>,
     /// What HTTPS serves, and the ACME work behind it (certificates.rs).
@@ -81,6 +81,18 @@ impl State {
             .iter()
             .find_map(|extension| extension.volume_backend(self))
     }
+    /// Historical machine identities, scoped to the customer, not the current lessee.
+    pub(crate) async fn machine_aliases(
+        &self,
+        organisation_id: uuid::Uuid,
+    ) -> anyhow::Result<Vec<crate::extension::VmAlias>> {
+        let mut aliases = Vec::new();
+        for extension in self.extensions.iter() {
+            aliases.extend(extension.vm_aliases(self, organisation_id).await?);
+        }
+        Ok(aliases)
+    }
+
     /// Resolves a public machine identifier without crossing its organisation.
     pub async fn machine_id(
         &self,

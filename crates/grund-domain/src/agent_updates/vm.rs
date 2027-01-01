@@ -459,6 +459,8 @@ fn fresh(at: DateTime<Utc>, observed: DateTime<Utc>, since: DateTime<Utc>) -> bo
     observed >= since && observed <= at && at - observed <= Duration::seconds(30)
 }
 impl mire::Command for Command {
+    const KIND: &'static str = "grund-agent-updates.vm.command";
+
     type Aggregate = AgentUpdates;
     type Error = Error;
     type Events = Vec<Event>;

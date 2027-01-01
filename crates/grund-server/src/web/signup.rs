@@ -14,7 +14,7 @@ use crate::{
     state::State,
     web::{
         browser::Browser,
-        pages::{PageResult, forged, redirect},
+        pages::{PageResult, forged, message, redirect},
         signup_answers::{no_owner, signup_closed, signup_paused},
         signup_form::{Page, fresh_stamp, screen, signup_page},
     },
@@ -33,6 +33,7 @@ pub async fn signup_form(AxumState(state): AxumState<State>, browser: Browser) -
         Home::Personal(_) | Home::NewInstance(_) => {}
     }
     let page = Page {
+        request_only: state.config.signup.mode() == SignupMode::Approval,
         status: StatusCode::OK,
         started: &fresh_stamp(&state),
         error: "",
@@ -70,9 +71,9 @@ pub async fn signup(
         return forged(&state, &browser);
     }
     let form = SignupForm {
-        username: fields.username.clone(),
-        email: fields.email.clone(),
-        password: fields.password.clone(),
+        username: fields.username,
+        email: fields.email,
+        password: fields.password,
     };
     if let Some(answer) = screen(&state, &browser, &fields.website, &fields.started, &form) {
         return answer;
@@ -92,6 +93,9 @@ fn answer(
     started: &str,
 ) -> PageResult {
     let page = |status, error| Page {
+        request_only: state.config.signup.mode() == SignupMode::Approval
+            && form.username.is_empty()
+            && form.password.is_empty(),
         status,
         started,
         error,
@@ -105,6 +109,25 @@ fn answer(
         )
     };
     match outcome {
+        SignupOutcome::Requested => message(
+            state,
+            browser,
+            StatusCode::OK,
+            "Request received",
+            "An operator reviews requests. Once approved, return to sign-up and enter the same email to create your account.",
+            Some(("/signup", "Back to sign-up")),
+        ),
+        SignupOutcome::Continue => signup_page(
+            browser,
+            Page {
+                request_only: false,
+                status: StatusCode::OK,
+                started: &fresh_stamp(state),
+                error: "",
+            },
+            form,
+            &FieldErrors::default(),
+        ),
         SignupOutcome::Sent { .. } => Ok(redirect("/signup/sent")),
         SignupOutcome::Invalid(errors) => invalid(&errors),
         SignupOutcome::Refused(Refusal::Blocked) => invalid(&FieldErrors {

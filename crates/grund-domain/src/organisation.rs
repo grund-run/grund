@@ -361,7 +361,7 @@ impl mire::Aggregate for Organisation {
 
 impl mire::Snapshot for Organisation {
     const SNAPSHOT_VERSION: i32 = 2;
-    const SNAPSHOT_FREQUENCY: i64 = 100;
+    const SNAPSHOT_FREQUENCY: u64 = 100;
 }
 
 #[derive(Debug, Clone)]
@@ -490,6 +490,8 @@ pub enum OrganisationError {
 }
 
 impl mire::Command for OrganisationCommand {
+    const KIND: &'static str = "grund-organisation.command";
+
     type Aggregate = Organisation;
     type Error = OrganisationError;
     type Events = Vec<OrganisationEvent>;
@@ -617,24 +619,23 @@ impl mire::Command for OrganisationCommand {
 
 #[cfg(test)]
 mod tests {
-    use mire::AggregateRoot;
-
     use super::*;
+    use crate::Scenario;
 
     fn at() -> DateTime<Utc> {
         DateTime::from_timestamp(1_790_000_000, 0).unwrap()
     }
 
     struct Org {
-        root: AggregateRoot<Organisation>,
+        root: Scenario<Organisation>,
         owner: Uuid,
     }
 
     impl Org {
         fn new() -> Self {
             let owner = Uuid::now_v7();
-            let mut root = AggregateRoot::<Organisation>::new("o");
-            root.execute(OrganisationCommand::Create {
+            let mut root = Scenario::<Organisation>::default();
+            root.decide(OrganisationCommand::Create {
                 slug: Username::parse("acme").unwrap(),
                 kind: OrganisationKind::Shared,
                 owner,
@@ -645,7 +646,7 @@ mod tests {
         }
 
         fn run(&mut self, command: OrganisationCommand) -> Result<(), OrganisationError> {
-            self.root.execute(command).map(|_| ())
+            self.root.decide(command)
         }
 
         fn invite(
@@ -1067,9 +1068,9 @@ mod tests {
         );
         org.run(rename(org.owner, "acme-two")).unwrap();
         assert_eq!(org.root.state.slug.as_ref().unwrap().as_str(), "acme-two");
-        let before = org.root.pending_count();
+        let before = org.root.event_count;
         org.run(rename(org.owner, "acme-two")).unwrap();
-        assert_eq!(org.root.pending_count(), before);
+        assert_eq!(org.root.event_count, before);
     }
 
     #[test]

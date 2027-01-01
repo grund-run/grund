@@ -5,9 +5,10 @@
 
 use chrono::{DateTime, Utc};
 use grund_domain::custom_domain::{Domain, DomainEvent};
-use mire::{HandledEvent, TransactionalEventHandler};
 use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
+
+use crate::delivery::{Model, PageEvent};
 
 /// Subscription id; bump the suffix to rebuild the read model.
 pub const DOMAIN_SUBSCRIPTION: &str = "grund-custom-domain-read-model-v1";
@@ -154,22 +155,22 @@ pub async fn apply_domain(
     Ok(())
 }
 
-/// The custom-domain read model, for a `mire::ProjectionRunner`.
+/// The custom-domain read model.
 pub struct DomainProjection;
 
-impl TransactionalEventHandler for DomainProjection {
+impl Model for DomainProjection {
     type Aggregate = Domain;
 
-    async fn handle(
+    async fn apply(
         &self,
-        event: HandledEvent<DomainEvent>,
+        event: PageEvent<DomainEvent>,
         connection: &mut PgConnection,
     ) -> anyhow::Result<()> {
         let id = crate::projections::stream_uuid(
-            event.stream_id(),
+            &event.stream_id,
             grund_domain::custom_domain::CUSTOM_DOMAIN_CATEGORY,
         )?;
-        apply_domain(id, event.stream_version(), &event.event, connection).await?;
+        apply_domain(id, event.version, &event.event, connection).await?;
         Ok(())
     }
 }
@@ -598,18 +599,18 @@ mod tests {
         app::AppCommand,
         custom_domain::{DomainCommand, DomainName},
     };
-    use mire::EventStore;
     use sqlx::PgPool;
 
     use super::*;
+    use crate::eventing::Log;
     use crate::work::Work;
 
-    async fn event_store(pool: &PgPool) -> EventStore {
+    async fn event_store(pool: &PgPool) -> Log {
         crate::migrate(pool).await.unwrap();
-        EventStore::new(pool.clone())
+        Log::new(pool.clone())
     }
 
-    async fn parent(events: &EventStore, organisation_id: Uuid, name: &str) -> Uuid {
+    async fn parent(events: &Log, organisation_id: Uuid, name: &str) -> Uuid {
         let domain_id = Uuid::now_v7();
         let mut work = Work::begin(events, Uuid::now_v7(), "test").await.unwrap();
         lock_hierarchy_policy(&mut **work.sql()).await.unwrap();
@@ -661,7 +662,7 @@ mod tests {
     }
 
     async fn generated(
-        events: &EventStore,
+        events: &Log,
         organisation_id: Uuid,
         parent_domain_id: Uuid,
         app_id: Uuid,
