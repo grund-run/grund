@@ -17,6 +17,7 @@ use crate::{
     output::Output,
 };
 
+mod attachment;
 mod backups;
 mod by_name;
 mod create;
@@ -68,22 +69,11 @@ pub enum VolumesAction {
     )]
     Create(create::CreateArgs),
     #[command(
-        about = "Attach a detached app volume to an eligible machine after fencing the former writer"
+        about = "Attach an organisation volume to a stack service, or an app volume to a machine"
     )]
-    Attach {
-        app: String,
-        volume: String,
-        machine: String,
-        #[arg(long)]
-        dry_run: bool,
-    },
-    #[command(about = "Detach an app volume; the app waits rather than moving automatically")]
-    Detach {
-        app: String,
-        volume: String,
-        #[arg(long)]
-        dry_run: bool,
-    },
+    Attach(attachment::AttachArgs),
+    #[command(about = "Detach an organisation volume from its stack service, or an app volume")]
+    Detach(attachment::DetachArgs),
     #[command(about = "S3 destination and verified recovery points for one app volume")]
     Backups {
         app: String,
@@ -256,54 +246,8 @@ pub async fn run(ctx: &Ctx, action: VolumesAction) -> CliResult<Output> {
             Ok(volume_status_output(answer["volume"].clone()))
         }
         VolumesAction::Create(args) => create::run(&api, &org, args).await,
-        VolumesAction::Attach {
-            app,
-            volume,
-            machine,
-            dry_run: preview,
-        } => {
-            let row = find(&api, &org, &app, &volume).await?;
-            let request = json!({
-                "organisation": org,
-                "app": app,
-                "volumeId": row["volumeId"],
-                "machineId": machine,
-                "expectedVersion": row["version"],
-            });
-            if preview {
-                return Ok(dry_run(
-                    &[(format!("{SERVICE}/AttachVolume"), request)],
-                    vec![],
-                ));
-            }
-            let answer = api
-                .call(&format!("{SERVICE}/AttachVolume"), request)
-                .await?;
-            Ok(Output::fields(answer["volume"].clone()))
-        }
-        VolumesAction::Detach {
-            app,
-            volume,
-            dry_run: preview,
-        } => {
-            let row = find(&api, &org, &app, &volume).await?;
-            let request = json!({
-                "organisation": org,
-                "app": app,
-                "volumeId": row["volumeId"],
-                "expectedVersion": row["version"],
-            });
-            if preview {
-                return Ok(dry_run(
-                    &[(format!("{SERVICE}/DetachVolume"), request)],
-                    vec![],
-                ));
-            }
-            let answer = api
-                .call(&format!("{SERVICE}/DetachVolume"), request)
-                .await?;
-            Ok(Output::fields(answer["volume"].clone()))
-        }
+        VolumesAction::Attach(args) => attachment::attach(&api, &org, args).await,
+        VolumesAction::Detach(args) => attachment::detach(&api, &org, args).await,
         VolumesAction::Backups {
             app,
             volume,

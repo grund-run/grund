@@ -728,7 +728,10 @@ pub const LEAVES: &[Leaf] = &[
             "grund.volume.v1.VolumeService/ListVolumes",
             "grund.volume.v1.VolumeService/AttachVolume",
         ],
-        &["grund volume attach photos data 00000000-0000-0000-0000-000000000000"],
+        &[
+            "grund volume attach shop-data --stack shop --service db --mount data",
+            "grund volume attach photos data 00000000-0000-0000-0000-000000000000",
+        ],
     ),
     write(
         "volume detach",
@@ -737,7 +740,10 @@ pub const LEAVES: &[Leaf] = &[
             "grund.volume.v1.VolumeService/ListVolumes",
             "grund.volume.v1.VolumeService/DetachVolume",
         ],
-        &["grund volume detach photos data"],
+        &[
+            "grund volume detach shop-data",
+            "grund volume detach photos data",
+        ],
     ),
     Leaf {
         destructive: true,

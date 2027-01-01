@@ -43,7 +43,7 @@ pub struct CreateArgs {
     idempotency_key: Option<String>,
 }
 
-fn refused(message: &str) -> CliError {
+pub(super) fn refused(message: &str) -> CliError {
     CliError::new(Code::Usage, message.to_owned())
 }
 
@@ -88,15 +88,26 @@ pub(super) fn request(org: &str, args: CreateArgs) -> CliResult<Value> {
     Ok(request)
 }
 
-pub(super) async fn run(api: &Api, org: &str, args: CreateArgs) -> CliResult<Output> {
-    let preview = args.dry_run;
-    let request = request(org, args)?;
-    let procedure = format!("{SERVICE}/CreateVolume");
+pub(super) async fn send(
+    api: &Api,
+    method: &str,
+    request: Value,
+    (preview, shown): (bool, &str),
+) -> CliResult<Output> {
+    let procedure = format!("{SERVICE}/{method}");
     if preview {
         return Ok(dry_run(&[(procedure, request)], vec![]));
     }
     let answer = api.call(&procedure, request).await?;
-    Ok(Output::fields(answer["volume"].clone()))
+    Ok(Output::fields(
+        answer.pointer(shown).cloned().unwrap_or(answer),
+    ))
+}
+
+pub(super) async fn run(api: &Api, org: &str, args: CreateArgs) -> CliResult<Output> {
+    let preview = args.dry_run;
+    let request = request(org, args)?;
+    send(api, "CreateVolume", request, (preview, "/volume")).await
 }
 
 #[cfg(test)]
