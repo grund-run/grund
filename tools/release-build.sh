@@ -53,6 +53,13 @@ if ! "$tooling/cargo/bin/cargo-zigbuild" --version 2>/dev/null | grep -qx 'cargo
     rm -rf "$tooling.target"
 fi
 rustup target add aarch64-unknown-linux-musl
+# Mire links OpenSSL unconditionally: take Alpine's signed aarch64 static build.
+sysroot="$root/scratch/tag-release/sysroot-$mode"
+rm -rf "$sysroot"
+apk add --quiet --root "$sysroot" --arch aarch64 --initdb --no-scripts \
+    --keys-dir /usr/share/apk/keys/aarch64 --repositories-file /etc/apk/repositories \
+    openssl-dev openssl-libs-static
+export AARCH64_UNKNOWN_LINUX_MUSL_OPENSSL_DIR="$sysroot/usr" OPENSSL_STATIC=1
 # Rust's linker retains Cortex-A53's erratum fix, absent in Zig's driver.
 linker="$(rustc --print sysroot)/lib/rustlib/$host/bin/rust-lld"
 test -x "$linker"
