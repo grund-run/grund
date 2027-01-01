@@ -1,11 +1,9 @@
 //! Sign-up with the form: the checks, the account and its home
-//! organisation, and what is mailed. While sign-up waits for an admin
-//! (grund-docs design/signup-protection.md §8) a new account records
-//! `ApprovalRequested` and nothing is mailed to its address; an admin's
-//! acceptance sends the verification link later.
+//! organisation, and what is mailed. In approval mode, check the address
+//! before considering a username or password, including on direct posts.
 
 use grund_config::names::{self, EmailAddress, Username};
-use grund_store::work::WorkError;
+use grund_store::{signup_requests, work::WorkError};
 
 use crate::{
     services::{
@@ -14,7 +12,7 @@ use crate::{
         },
         organisations::{self, Home},
     },
-    signup_approval::{gate, mode::SignupMode},
+    signup_approval::{alert, gate, mode::SignupMode},
     signup_guard::admission,
 };
 
@@ -24,8 +22,6 @@ pub struct NewAccount<'a> {
     pub email: &'a EmailAddress,
     pub phc: &'a str,
     pub home: Home,
-    /// Waits for an admin instead of being mailed a link.
-    pub waits: bool,
 }
 
 impl Accounts {
@@ -46,7 +42,19 @@ impl Accounts {
         if !self.limits.admit_mail_address(&meta.address).await? {
             return Ok(SignupOutcome::RateLimited);
         }
-        let (username, email) = match self.check_form(&form).await? {
+        let mut errors = FieldErrors::default();
+        let email = EmailAddress::parse(&form.email)
+            .map_err(|e| errors.email = Some(sentence(e)))
+            .ok();
+        if self.state.config.signup.mode() == SignupMode::Approval {
+            let Some(address) = email.as_ref() else {
+                return Ok(SignupOutcome::Invalid(errors));
+            };
+            if let Some(outcome) = self.review(address, &form).await? {
+                return Ok(outcome);
+            }
+        }
+        let (username, email) = match self.check_form(&form, email, errors).await? {
             Ok(checked) => checked,
             Err(errors) => return Ok(SignupOutcome::Invalid(errors)),
         };
@@ -60,17 +68,39 @@ impl Accounts {
         if self.note_if_existing(&email).await? {
             return Ok(sent);
         }
-        let waits = gate::waits(&self.state, email.normalized()).await?;
         let (username, email, phc) = (&username, &email, &phc);
         let new = NewAccount {
             username,
             email,
             phc,
             home,
-            waits,
         };
         let created = self.create(&new, meta).await;
         self.answer(created, email, sent).await
+    }
+
+    async fn review(
+        &self,
+        email: &EmailAddress,
+        form: &SignupForm,
+    ) -> anyhow::Result<Option<SignupOutcome>> {
+        let address = email.normalized();
+        match gate::access(&self.state, address).await? {
+            gate::Access::Unknown => {
+                if let Some(refusal) = admission::screen(&self.state, email).await? {
+                    return Ok(Some(SignupOutcome::Refused(refusal)));
+                }
+                if signup_requests::request(&self.state.pool, address).await? {
+                    alert::requested(&self.state).await;
+                }
+                Ok(Some(SignupOutcome::Requested))
+            }
+            gate::Access::Pending => Ok(Some(SignupOutcome::Requested)),
+            gate::Access::Allowed if form.username.is_empty() && form.password.is_empty() => {
+                Ok(Some(SignupOutcome::Continue))
+            }
+            gate::Access::Allowed => Ok(None),
+        }
     }
 
     async fn answer(
@@ -111,13 +141,11 @@ impl Accounts {
     async fn check_form(
         &self,
         form: &SignupForm,
+        email: Option<EmailAddress>,
+        mut errors: FieldErrors,
     ) -> anyhow::Result<Result<(Username, EmailAddress), FieldErrors>> {
-        let mut errors = FieldErrors::default();
         let username = Username::parse(&form.username)
             .map_err(|e| errors.username = Some(sentence(e)))
-            .ok();
-        let email = EmailAddress::parse(&form.email)
-            .map_err(|e| errors.email = Some(sentence(e)))
             .ok();
         if let Err(error) =
             names::check_new_password(&form.password, username.as_ref(), email.as_ref())

@@ -24,11 +24,11 @@ pub enum AccountAdmin {
     Prune(prune::PruneAccountsCommand),
     /// Confirm an account's address, as its verification link would.
     Verify(verify::VerifyAccountCommand),
-    /// List the sign-ups waiting for an admin (GRUND_SIGNUP_MODE=approval).
-    Requests(requests::Connection),
-    /// Accept a waiting sign-up: its verification link is mailed.
+    /// Review email requests or list sign-ups waiting for an admin.
+    Requests(requests::Review),
+    /// Accept a legacy waiting account: its verification link is mailed.
     Accept(requests::DecideCommand),
-    /// Reject a waiting sign-up: the account is removed and nothing is
+    /// Reject a legacy waiting account: the account is removed and nothing is
     /// mailed.
     Reject(requests::DecideCommand),
 }
@@ -38,7 +38,7 @@ pub async fn run(command: AccountAdminCommand) -> anyhow::Result<()> {
     match command.command {
         AccountAdmin::Prune(command) => prune::run(command).await,
         AccountAdmin::Verify(command) => verify::run(command).await,
-        AccountAdmin::Requests(connection) => requests::list(connection).await,
+        AccountAdmin::Requests(review) => requests::review(review).await,
         AccountAdmin::Accept(command) => requests::accept(command).await,
         AccountAdmin::Reject(command) => requests::reject(command).await,
     }

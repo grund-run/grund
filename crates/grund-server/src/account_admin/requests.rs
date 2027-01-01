@@ -1,10 +1,9 @@
-//! `grund account-admin requests | accept USERNAME | reject USERNAME`: the
-//! sign-ups waiting for an admin (grund-docs design/signup-protection.md
-//! §8), for the operator where `grund serve` runs. Accepting queues the
-//! verification mail; the running server's outbox drain sends it on its
-//! next poll. Rejecting removes the account and its personal organisation.
+//! `requests list` and `requests accept EMAIL` manage the allowlist. The
+//! original username commands still handle accounts awaiting review.
 
-use clap::Args;
+use clap::{Args, Subcommand};
+use grund_config::names::EmailAddress;
+use grund_store::signup_requests;
 
 use crate::{
     config::{BillingArgs, DatabaseArgs},
@@ -41,15 +40,50 @@ async fn open(connection: &Connection) -> anyhow::Result<Requests> {
     Ok(Requests::new(pool, &connection.billing))
 }
 
-/// Runs `grund account-admin requests`.
-pub async fn list(connection: Connection) -> anyhow::Result<()> {
-    let waiting = open(&connection).await?.waiting().await?;
+#[derive(Debug, Clone, Args)]
+pub struct Review {
+    #[command(flatten)]
+    connection: Connection,
+    #[command(subcommand)]
+    action: Option<Action>,
+}
+
+#[derive(Debug, Clone, Subcommand)]
+enum Action {
+    /// List pending email requests, one address per line.
+    List,
+    /// Allow a requested address to sign up. No mail is sent.
+    Accept { email: String },
+}
+
+/// Without a subcommand, also show legacy accounts awaiting review.
+pub async fn review(command: Review) -> anyhow::Result<()> {
+    let pool = crate::db::connect(&command.connection.database).await?;
+    if let Some(Action::Accept { email }) = &command.action {
+        let address = EmailAddress::parse(email)?;
+        anyhow::ensure!(
+            signup_requests::accept(&pool, address.normalized()).await?,
+            "no signup request for that address"
+        );
+        println!("Signup request accepted. No email was sent.");
+        return Ok(());
+    }
+    let pending = signup_requests::pending(&pool).await?;
+    for email in &pending {
+        println!("{email}");
+    }
+    if command.action.is_some() {
+        return Ok(());
+    }
+    let waiting = Requests::new(pool, &command.connection.billing)
+        .waiting()
+        .await?;
     for request in &waiting {
         let method = if request.social { "social" } else { "password" };
         let asked = request.requested_at.format("%Y-%m-%d %H:%M UTC");
         println!("{}  {}  {method}  {asked}", request.username, request.email);
     }
-    println!("{} waiting.", waiting.len());
+    println!("{} waiting.", waiting.len() + pending.len());
     Ok(())
 }
 

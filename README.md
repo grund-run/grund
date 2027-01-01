@@ -442,6 +442,23 @@ is queued or sent. See [.env.example](.env.example).
   get their own organisations while open signup is enabled. Reserved names,
   including `admin` and `grund`, cannot be claimed by an ordinary
   organisation create or rename.
+- For manual sign-up approval on a `multi` instance, set `GRUND_SIGNUP_MODE=approval`.
+  `/signup` collects just an email. Operator owners and admins can review
+  requests at `/settings/signup-requests`. On the server, run
+  `grund account-admin requests list`, then `grund account-admin requests accept EMAIL`.
+  Tell the person to return to `/signup` with that email. Acceptance sends no
+  mail, creates no account and grants no membership or hosted access. Password
+  registration still requires email verification. For a new social account,
+  use the approved address verified by the provider. Active organisation and
+  hosted invitations bypass review. Owner setup and existing sign-ins are separate.
+  `GRUND_SIGNUP_MODE=closed` disables ordinary registration.
+- Existing accounts keep their verification links and can request new ones.
+  They are not added to the allowlist. For accounts awaiting review from an
+  older version, `grund account-admin requests` still lists usernames;
+  `grund account-admin accept USERNAME` queues verification mail and
+  `grund account-admin reject USERNAME` removes the waiting account.
+  `GRUND_UNVERIFIED_ACCOUNT_TTL=0` (the default) keeps unverified accounts
+  indefinitely. A positive value opts into automatic cleanup after that many hours.
 - Pages: `/signup`, `/signup/owner` (the setup link), `/verify`, `/login`, `/reset`, `/` (which opens your
   organisation), `/{org}`, `/{org}/members`, `/{org}/settings`,
   `/{org}/settings/tokens`, `/{org}/settings/registries`, `/orgs/new`,
