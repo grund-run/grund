@@ -259,7 +259,11 @@ steps:
       # lints (mail pipeline 7 failed on exactly that download).
       RUSTUP_TOOLCHAIN: 1.98.1-x86_64-unknown-linux-musl
       # Mire links OpenSSL: link Alpine's static libraries, not libssl.so.
+      # The explicit directories bypass pkg-config, which links /usr/lib
+      # libraries dynamically even with OPENSSL_STATIC (pipeline 524).
       OPENSSL_STATIC: "1"
+      OPENSSL_LIB_DIR: /usr/lib
+      OPENSSL_INCLUDE_DIR: /usr/include
       # The shared CI cache (grund-docs design/ci-cache.md): build steps read
       # the public cache without any key; only the push-only cache-save step
       # holds ci_cache_public. The release revision check still guards the
@@ -465,6 +469,8 @@ steps:
     environment:
       RUSTUP_TOOLCHAIN: 1.98.1-x86_64-unknown-linux-musl
       OPENSSL_STATIC: "1"
+      OPENSSL_LIB_DIR: /usr/lib
+      OPENSSL_INCLUDE_DIR: /usr/include
       CARGO_INCREMENTAL: "0"
       CARGO_TARGET_DIR: target/release-cli
     commands:

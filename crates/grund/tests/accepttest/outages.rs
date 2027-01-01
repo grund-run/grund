@@ -1,6 +1,8 @@
 use std::time::{Duration, Instant};
 
-use crate::accepttest::fixtures::{Fixture, client, external_target, testcase_configured};
+use crate::accepttest::fixtures::{
+    Fixture, SPAWNED_READY_DEADLINE, client, external_target, testcase_configured,
+};
 
 #[tokio::test]
 async fn grund_rides_out_its_database_going_away_and_is_ready_again_when_it_is_back()
@@ -84,9 +86,7 @@ async fn grund_started_while_its_database_refuses_waits_for_it_and_is_ready_with
     );
 
     fixture.database_accepts_connections().await?;
-    let took = fixture
-        .becomes_ready_within(Duration::from_secs(30))
-        .await?;
+    let took = fixture.becomes_ready_within(SPAWNED_READY_DEADLINE).await?;
     anyhow::ensure!(fixture.is_running(), "grund restarted to get ready");
     anyhow::ensure!(
         fixture
