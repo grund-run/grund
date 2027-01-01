@@ -57,8 +57,10 @@ async fn a_billing_request_passes_the_refusal_through_instead_of_unavailable() {
         let route = axum::routing::post(move || async move {
             (axum::http::StatusCode::BAD_REQUEST, axum::Json(answer))
         });
-        let app =
-            axum::Router::new().route("/grund.billing.v1.BillingService/SetComplimentary", route);
+        let app = axum::Router::new().route(
+            "/grund.billing.v1.BillingService/ResolveProviderCommand",
+            route,
+        );
         axum::serve(listener, app).await.unwrap();
     });
     let billing = Billing::new(&BillingArgs {
@@ -69,7 +71,7 @@ async fn a_billing_request_passes_the_refusal_through_instead_of_unavailable() {
     })
     .unwrap();
     let error = billing
-        .request("SetComplimentary", &serde_json::json!({}))
+        .request("ResolveProviderCommand", &serde_json::json!({}))
         .await
         .unwrap_err();
     let BillingError::Refused(refusal) = error else {

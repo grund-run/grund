@@ -62,9 +62,6 @@ service BillingService {
   rpc RecordMachineChange(RecordMachineChangeRequest) returns (RecordMachineChangeResponse) {
     option idempotency_level = IDEMPOTENT;
   }
-  // Deprecated: complimentary grants are replaced by provider coupons. Kept
-  // until billing stops implementing it; then removed and its name reserved.
-  rpc SetComplimentary(SetComplimentaryRequest) returns (SetComplimentaryResponse);
   // Operator-only diagnostics. The trusted caller authorizes operator access.
   rpc ListProviderCommands(ListProviderCommandsRequest) returns (ListProviderCommandsResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
@@ -134,8 +131,8 @@ message HostedEntitlement {
   uint32 max_machines = 2;
   uint32 max_vcpus = 3;
   uint64 max_memory_mib = 4;
-  // Deprecated: never set. Reserved once billing no longer writes it.
-  bool provisional = 5;
+  reserved 5;
+  reserved "provisional";
 }
 
 enum HostedEntitlementReason {
@@ -384,20 +381,6 @@ message RecordMachineChangeRequest {
 }
 
 message RecordMachineChangeResponse {}
-
-message SetComplimentaryRequest {
-  string organisation_id = 1;
-  bool enabled = 2;
-  string plan = 3;
-  string reason = 4;
-  google.protobuf.Timestamp expires_at = 5;
-  string actor_id = 6;
-  string idempotency_key = 7;
-}
-
-message SetComplimentaryResponse {
-  Account account = 1;
-}
 
 message ProviderCommand {
   string command_id = 1;
