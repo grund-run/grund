@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::{Change, command};
 use crate::services::volumes::VolumesError;
 
-fn volume(lifecycle: &str) -> OrganisationVolume {
+pub(crate) fn volume(lifecycle: &str) -> OrganisationVolume {
     let at = Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap();
     OrganisationVolume {
         row: VolumeRow {

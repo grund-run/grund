@@ -45,6 +45,7 @@ pub mod stacks;
 pub mod time;
 pub mod tokens;
 pub mod trusted_proxy;
+pub mod volumes;
 
 use axum::{
     Router,
@@ -193,6 +194,8 @@ pub fn router(state: State) -> Router {
         .route("/{org}/stacks/deploy/preview", post(stacks::preview))
         .route("/{org}/stacks/{stack}", get(stacks::detail))
         .route("/{org}/stacks/{stack}/{action}", post(stacks::mutate))
+        .route("/{org}/volumes", get(volumes::volumes_page))
+        .route("/{org}/volumes/change", post(volumes::change))
         .route(
             "/{org}/domains",
             get(domains::domains_page).post(domains::add),

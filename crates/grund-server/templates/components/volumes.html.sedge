@@ -1,0 +1,9 @@
+use crate::templates::compiled::components::{Row, PostButton};
+
+component VolumeRow(volume: &crate::web::volumes::VolumeItem, slug: &str, csrf: &str) {
+  <Row name={&volume.name} sub={&volume.claim} detail={&volume.detail} icon_name="disk" status_text={Some(volume.label)} status_tone={volume.tone} end_active={Some(!volume.actions.is_empty())}>
+    <:end>{for act in &volume.actions {
+      <PostButton action="/{slug}/volumes/change" csrf={csrf} label={act.label} kind={act.kind} size="sm" hidden={&[("volume", volume.name.as_str()), ("version", volume.version.as_str()), ("change", act.change)]} />
+    }}</:end>
+  </Row>
+}

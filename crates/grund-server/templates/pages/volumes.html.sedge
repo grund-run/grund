@@ -1,0 +1,18 @@
+use crate::templates::compiled::components::{PageHead, Banner, Section, Rows, EmptyState, VolumeRow};
+props crate::web::volumes::VolumesPage<'_> { slug, csrf, volumes, notice, error };
+
+<PageHead title="Volumes" />
+<Banner text={error} ok={Some(notice)} />
+{if volumes.is_empty() {
+  <EmptyState title="No volumes yet" text="Volumes appear when a stack or app declares one." />
+}}
+{for (lifecycle, title) in crate::web::volumes::GROUPS {
+  {let group: Vec<_> = volumes.iter().filter(|volume| volume.lifecycle == lifecycle).collect();}
+  {if !group.is_empty() {
+    <Section id="volumes-{lifecycle}" title={title} count={Some(group.len())}>
+      <Rows>{for volume in &group {
+        <VolumeRow volume={volume} slug={slug} csrf={csrf} />
+      }}</Rows>
+    </Section>
+  }}
+}}
