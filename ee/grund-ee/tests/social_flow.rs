@@ -96,7 +96,7 @@ async fn an_identity_whose_address_has_an_account_links_only_with_that_accounts_
         ..Default::default()
     }));
     let issuer = start_provider(mock.clone()).await;
-    let state = state_with(pool, &issuer, &[]).await;
+    let mut state = state_with(pool, &issuer, &[]).await;
     create_instance_owner(&state).await;
     let meta = RequestMeta {
         request_id: Uuid::now_v7(),
@@ -115,6 +115,8 @@ async fn an_identity_whose_address_has_an_account_links_only_with_that_accounts_
         .await
         .unwrap();
     assert!(matches!(outcome, SignupOutcome::Sent { .. }));
+    Arc::make_mut(&mut state.config).signup.signup_mode =
+        Some(grund_server::signup_approval::mode::SignupMode::Approval);
     let mut browser = Browser {
         app: grund_server::web::router(state),
         cookies: Vec::new(),

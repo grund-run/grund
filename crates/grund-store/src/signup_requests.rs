@@ -61,10 +61,7 @@ pub struct AddressRequest {
     pub requested_at: DateTime<Utc>,
 }
 
-pub async fn addresses(
-    pool: &PgPool,
-    limit: i64,
-) -> Result<Vec<AddressRequest>, sqlx::Error> {
+pub async fn addresses(pool: &PgPool, limit: i64) -> Result<Vec<AddressRequest>, sqlx::Error> {
     sqlx::query_as(
         "SELECT request_id, email_normalized, requested_at FROM grund_signup_requests \
          WHERE accepted_at IS NULL ORDER BY requested_at, request_id LIMIT $1",

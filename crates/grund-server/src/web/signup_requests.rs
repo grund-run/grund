@@ -65,8 +65,8 @@ pub async fn page(
         Ok(session) => session,
         Err(answer) => return *answer,
     };
-    let emails = signup_requests::addresses(&state.pool, crate::signup_approval::requests::PAGE)
-        .await?;
+    let emails =
+        signup_requests::addresses(&state.pool, crate::signup_approval::requests::PAGE).await?;
     let accounts = requests(&state).waiting().await?;
     let mut rows = Vec::with_capacity(emails.len() + accounts.len());
     for request in emails {
