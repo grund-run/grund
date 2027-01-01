@@ -716,7 +716,10 @@ pub const LEAVES: &[Leaf] = &[
         "volume create",
         "grund.volume.v1.CreateVolumeResponse",
         &["grund.volume.v1.VolumeService/CreateVolume"],
-        &["grund volume create photos data --path /data --backup"],
+        &[
+            "grund volume create shop-data --machine box --reclaim delete",
+            "grund volume create photos data --path /data --backup",
+        ],
     ),
     write(
         "volume attach",

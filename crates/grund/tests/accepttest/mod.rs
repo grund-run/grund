@@ -62,6 +62,7 @@ mod stacks;
 mod tokens;
 mod traffic;
 mod volume_claims;
+mod volume_create;
 mod volume_migration;
 mod volume_pages;
 mod volume_resources;

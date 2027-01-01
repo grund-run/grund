@@ -19,6 +19,7 @@ use crate::{
 
 mod backups;
 mod by_name;
+mod create;
 
 pub use backups::BackupsAction;
 
@@ -62,29 +63,10 @@ pub enum VolumesAction {
         #[arg(long)]
         dry_run: bool,
     },
-    #[command(about = "Create an app-owned own-machine directory or a sized hosted block volume")]
-    Create {
-        app: String,
-        name: String,
-        #[arg(long, required = true)]
-        path: String,
-        #[arg(
-            long,
-            help = "Existing absolute host directory; requires the machine owner's local allowlist"
-        )]
-        source: Option<String>,
-        #[arg(long, value_parser = clap::value_parser!(u64).range(1..=4096), help = "Hosted block volume capacity in GiB (1 to 4096); omit for an own-machine directory")]
-        size_gib: Option<u64>,
-        #[arg(long, help = "Show the request instead of sending it")]
-        dry_run: bool,
-        #[arg(
-            long,
-            help = "Request daily backup; not protected until an S3 destination and verified recovery point exist"
-        )]
-        backup: bool,
-        #[arg(long, help = "Reuse this key to retry the same creation safely")]
-        idempotency_key: Option<String>,
-    },
+    #[command(
+        about = "Create an organisation volume on an own machine, or an app-owned directory or hosted block volume"
+    )]
+    Create(create::CreateArgs),
     #[command(
         about = "Attach a detached app volume to an eligible machine after fencing the former writer"
     )]
@@ -273,37 +255,7 @@ pub async fn run(ctx: &Ctx, action: VolumesAction) -> CliResult<Output> {
                 .await?;
             Ok(volume_status_output(answer["volume"].clone()))
         }
-        VolumesAction::Create {
-            app,
-            name,
-            path,
-            backup,
-            idempotency_key,
-            source,
-            size_gib,
-            dry_run: preview,
-        } => {
-            let request = json!({
-                "organisation": org,
-                "app": app,
-                "name": name,
-                "path": path,
-                "source": source.unwrap_or_default(),
-                "idempotencyKey": idempotency_key.unwrap_or_else(|| Uuid::now_v7().to_string()),
-                "sizeGib": size_gib.unwrap_or_default(),
-                "backup": backup,
-            });
-            if preview {
-                return Ok(dry_run(
-                    &[(format!("{SERVICE}/CreateVolume"), request)],
-                    vec![],
-                ));
-            }
-            let answer = api
-                .call(&format!("{SERVICE}/CreateVolume"), request)
-                .await?;
-            Ok(Output::fields(answer["volume"].clone()))
-        }
+        VolumesAction::Create(args) => create::run(&api, &org, args).await,
         VolumesAction::Attach {
             app,
             volume,
@@ -544,60 +496,4 @@ pub async fn run(ctx: &Ctx, action: VolumesAction) -> CliResult<Output> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::output::Format;
-
-    #[test]
-    fn completed_restore_guidance_selects_a_volume_named_null_instead_of_the_default() {
-        let output = volume_status_output(json!({
-            "name": "null",
-            "restoreStatus": "completed",
-            "status": "available",
-        }));
-        let text = output.render(Format::Text);
-        let line = text
-            .lines()
-            .find(|line| line.trim_start().starts_with("data_volume:"))
-            .expect("completed restore has a selection line")
-            .trim();
-        let yaml = format!(
-            "stack:\n  name: recovery\n  services:\n    storage:\n      template: seaweedfs\n      {line}\n"
-        );
-        let definition = grund_config::stack::parse(&yaml).expect("selection is valid stack YAML");
-        assert_eq!(
-            definition.services["storage"].data_volume.as_deref(),
-            Some("null")
-        );
-    }
-
-    #[test]
-    fn only_completed_live_restores_offer_cutover_without_changing_machine_output() {
-        for restore in ["", "pending", "leased", "failed", "completed"] {
-            for status in [
-                "requested",
-                "available",
-                "attached",
-                "lost",
-                "pending_deletion",
-                "deleted",
-            ] {
-                let volume = json!({
-                    "name": "actual-recovered-volume",
-                    "restoreStatus": restore,
-                    "status": status,
-                });
-                let baseline = Output::fields(volume.clone());
-                let output = volume_status_output(volume);
-                let text = output.render(Format::Text);
-                assert_eq!(
-                    text.contains("data_volume: actual-recovered-volume"),
-                    restore == "completed" && matches!(status, "available" | "attached"),
-                );
-                for format in [Format::Json, Format::Yaml] {
-                    assert_eq!(output.render(format), baseline.render(format));
-                }
-            }
-        }
-    }
-}
+mod tests;
