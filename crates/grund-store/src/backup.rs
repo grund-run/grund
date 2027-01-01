@@ -8,6 +8,17 @@ use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+mod reseal;
+
+pub use reseal::{reseal, sealed_under};
+
+macro_rules! config_columns {
+    () => {
+        "organisation_id,app_id,volume_id,endpoint,bucket,repo_prefix,sealed_access_key,sealed_secret,sealed_password,sealed_session,version,credential_seal,next_due_at,last_success_at,last_verified_at,last_probe_at,last_error"
+    };
+}
+use config_columns;
+
 #[derive(Debug, Clone, FromRow)]
 pub struct BackupConfig {
     pub organisation_id: Uuid,
@@ -21,6 +32,12 @@ pub struct BackupConfig {
     pub sealed_password: Vec<u8>,
     pub sealed_session: Option<Vec<u8>>,
     pub version: i64,
+    /// The associated data the credentials are sealed under: 1 also binds
+    /// the app that created the volume, 2 binds only the organisation,
+    /// volume, version and field, so a volume claimed by another app keeps
+    /// its credentials. Servers read both; which one a release writes, and
+    /// when it reseals 1 as 2, is in design/volumes.md §6.4.
+    pub credential_seal: i16,
     pub next_due_at: DateTime<Utc>,
     pub last_success_at: Option<DateTime<Utc>>,
     pub last_verified_at: Option<DateTime<Utc>>,
@@ -55,7 +72,7 @@ pub async fn config(
     app: Uuid,
     volume: Uuid,
 ) -> Result<Option<BackupConfig>, sqlx::Error> {
-    sqlx::query_as("SELECT c.organisation_id,c.app_id,c.volume_id,c.endpoint,c.bucket,c.repo_prefix,c.sealed_access_key,c.sealed_secret,c.sealed_password,c.sealed_session,c.version,c.next_due_at,c.last_success_at,c.last_verified_at,c.last_probe_at,c.last_error FROM grund_volume_backup_configs c JOIN grund_volumes v ON v.organisation_id=c.organisation_id AND v.volume_id=c.volume_id WHERE c.organisation_id=$1 AND c.app_id=$2 AND c.volume_id=$3 AND v.app_id=$2 AND v.status NOT IN ('deleting','deleted')")
+    sqlx::query_as("SELECT c.organisation_id,c.app_id,c.volume_id,c.endpoint,c.bucket,c.repo_prefix,c.sealed_access_key,c.sealed_secret,c.sealed_password,c.sealed_session,c.version,c.credential_seal,c.next_due_at,c.last_success_at,c.last_verified_at,c.last_probe_at,c.last_error FROM grund_volume_backup_configs c JOIN grund_volumes v ON v.organisation_id=c.organisation_id AND v.volume_id=c.volume_id WHERE c.organisation_id=$1 AND c.app_id=$2 AND c.volume_id=$3 AND v.app_id=$2 AND v.status NOT IN ('deleting','deleted')")
         .bind(org).bind(app).bind(volume).fetch_optional(pool).await
 }
 
@@ -65,7 +82,7 @@ pub async fn locked_config(
     app: Uuid,
     volume: Uuid,
 ) -> Result<Option<BackupConfig>, sqlx::Error> {
-    sqlx::query_as("SELECT organisation_id,app_id,volume_id,endpoint,bucket,repo_prefix,sealed_access_key,sealed_secret,sealed_password,sealed_session,version,next_due_at,last_success_at,last_verified_at,last_probe_at,last_error FROM grund_volume_backup_configs WHERE organisation_id=$1 AND app_id=$2 AND volume_id=$3 FOR UPDATE")
+    sqlx::query_as(concat!("SELECT ", config_columns!(), " FROM grund_volume_backup_configs WHERE organisation_id=$1 AND app_id=$2 AND volume_id=$3 FOR UPDATE"))
         .bind(org).bind(app).bind(volume).fetch_optional(&mut **tx).await
 }
 
@@ -73,8 +90,8 @@ pub async fn save_config(
     tx: &mut Transaction<'_, Postgres>,
     c: &BackupConfig,
 ) -> Result<bool, sqlx::Error> {
-    let rows = sqlx::query("INSERT INTO grund_volume_backup_configs (organisation_id,app_id,volume_id,endpoint,bucket,repo_prefix,sealed_access_key,sealed_secret,sealed_password,sealed_session,version,next_due_at,last_probe_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,clock_timestamp(),$12) ON CONFLICT (organisation_id,volume_id) DO UPDATE SET sealed_access_key=EXCLUDED.sealed_access_key,sealed_secret=EXCLUDED.sealed_secret,sealed_password=EXCLUDED.sealed_password,sealed_session=EXCLUDED.sealed_session,version=EXCLUDED.version WHERE grund_volume_backup_configs.version + 1 = EXCLUDED.version AND grund_volume_backup_configs.app_id=EXCLUDED.app_id AND grund_volume_backup_configs.endpoint=EXCLUDED.endpoint AND grund_volume_backup_configs.bucket=EXCLUDED.bucket AND grund_volume_backup_configs.repo_prefix=EXCLUDED.repo_prefix")
-        .bind(c.organisation_id).bind(c.app_id).bind(c.volume_id).bind(&c.endpoint).bind(&c.bucket).bind(&c.repo_prefix).bind(&c.sealed_access_key).bind(&c.sealed_secret).bind(&c.sealed_password).bind(&c.sealed_session).bind(c.version).bind(c.last_probe_at)
+    let rows = sqlx::query("INSERT INTO grund_volume_backup_configs (organisation_id,app_id,volume_id,endpoint,bucket,repo_prefix,sealed_access_key,sealed_secret,sealed_password,sealed_session,version,credential_seal,next_due_at,last_probe_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$13,clock_timestamp(),$12) ON CONFLICT (organisation_id,volume_id) DO UPDATE SET sealed_access_key=EXCLUDED.sealed_access_key,sealed_secret=EXCLUDED.sealed_secret,sealed_password=EXCLUDED.sealed_password,sealed_session=EXCLUDED.sealed_session,version=EXCLUDED.version,credential_seal=EXCLUDED.credential_seal WHERE grund_volume_backup_configs.version + 1 = EXCLUDED.version AND grund_volume_backup_configs.app_id=EXCLUDED.app_id AND grund_volume_backup_configs.endpoint=EXCLUDED.endpoint AND grund_volume_backup_configs.bucket=EXCLUDED.bucket AND grund_volume_backup_configs.repo_prefix=EXCLUDED.repo_prefix")
+        .bind(c.organisation_id).bind(c.app_id).bind(c.volume_id).bind(&c.endpoint).bind(&c.bucket).bind(&c.repo_prefix).bind(&c.sealed_access_key).bind(&c.sealed_secret).bind(&c.sealed_password).bind(&c.sealed_session).bind(c.version).bind(c.last_probe_at).bind(c.credential_seal)
         .execute(&mut **tx).await?;
     Ok(rows.rows_affected() == 1)
 }

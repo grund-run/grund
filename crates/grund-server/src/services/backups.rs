@@ -4,7 +4,6 @@
 
 use std::time::Duration;
 
-use anyhow::{Context, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Utc};
 use grund_config::app::spec::VolumeSpec;
@@ -15,13 +14,16 @@ use grund_store::{
     volumes::{self, Receipt},
     work::Work,
 };
-use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use uuid::Uuid;
 
 use crate::{
     services::{agents::AgentsState, volumes::VolumesState},
     state::State,
 };
+
+mod credentials;
+
+use credentials::{Binding, Credentials};
 
 #[derive(Debug, thiserror::Error)]
 pub enum BackupError {
@@ -61,68 +63,6 @@ impl BackupsState for State {
             state: self.clone(),
         }
     }
-}
-
-fn key(state: &State) -> LessSafeKey {
-    let key = state.secret.derive("volume-backups");
-    LessSafeKey::new(UnboundKey::new(&AES_256_GCM, &key).expect("32-byte backup sealing key"))
-}
-
-fn associated(org: Uuid, app: Uuid, volume: Uuid, version: i64, field: &str) -> Vec<u8> {
-    format!("grund-volume-backup-v1\n{org}\n{app}\n{volume}\n{version}\n{field}").into_bytes()
-}
-
-fn seal(
-    key: &LessSafeKey,
-    org: Uuid,
-    app: Uuid,
-    volume: Uuid,
-    version: i64,
-    field: &str,
-    plain: &str,
-) -> Vec<u8> {
-    let mut nonce = [0u8; 12];
-    getrandom::fill(&mut nonce).expect("operating system random generator");
-    let mut out = nonce.to_vec();
-    let mut ciphertext = plain.as_bytes().to_vec();
-    key.seal_in_place_append_tag(
-        Nonce::assume_unique_for_key(nonce),
-        Aad::from(associated(org, app, volume, version, field)),
-        &mut ciphertext,
-    )
-    .expect("AES-GCM sealing within supported size");
-    out.extend_from_slice(&ciphertext);
-    out
-}
-
-fn open(
-    key: &LessSafeKey,
-    c: &BackupConfig,
-    field: &str,
-    ciphertext: &[u8],
-) -> anyhow::Result<String> {
-    ensure!(
-        ciphertext.len() >= 28,
-        "sealed backup credential is truncated"
-    );
-    let (nonce, bytes) = ciphertext.split_at(12);
-    let mut buf = bytes.to_vec();
-    let plain = key
-        .open_in_place(
-            Nonce::try_assume_unique_for_key(nonce).context("invalid backup nonce")?,
-            Aad::from(associated(
-                c.organisation_id,
-                c.app_id,
-                c.volume_id,
-                c.version,
-                field,
-            )),
-            &mut buf,
-        )
-        .map_err(|_| {
-            anyhow::anyhow!("stored backup credential does not open under instance secret")
-        })?;
-    Ok(std::str::from_utf8(plain)?.to_owned())
 }
 
 fn destination(
@@ -239,10 +179,17 @@ impl Backups {
             Receipt::Existing(_) => return self.get(org, app, volume).await,
             Receipt::Conflict => return Err(BackupError::Conflict),
         }
+        let credentials = Credentials::new(&self.state.secret);
         let old = backup::locked_config(&mut tx, org, app, volume)
             .await
             .map_err(anyhow::Error::from)?;
         let version = old.as_ref().map_or(1, |old| old.version + 1);
+        let binding = Binding {
+            org,
+            app,
+            volume,
+            version,
+        };
         if expected_version != version - 1 {
             return Err(BackupError::Conflict);
         }
@@ -257,7 +204,8 @@ impl Backups {
         let mut password_bytes = [0u8; 32];
         getrandom::fill(&mut password_bytes).expect("operating system random generator");
         let repository_password = if let Some(old) = &old {
-            open(&key(&self.state), old, "password", &old.sealed_password)
+            credentials
+                .open(old, "password", &old.sealed_password)
                 .map_err(BackupError::Internal)?
         } else {
             URL_SAFE_NO_PAD.encode(password_bytes)
@@ -272,47 +220,16 @@ impl Backups {
                 || format!("grund/{}", Uuid::now_v7().simple()),
                 |c| c.repo_prefix.clone(),
             ),
-            sealed_access_key: seal(
-                &key(&self.state),
-                org,
-                app,
-                volume,
-                version,
-                "access",
-                access,
-            ),
-            sealed_secret: seal(
-                &key(&self.state),
-                org,
-                app,
-                volume,
-                version,
-                "secret",
-                secret,
-            ),
+            sealed_access_key: credentials.seal(&binding, "access", access),
+            sealed_secret: credentials.seal(&binding, "secret", secret),
             sealed_session: if session.is_empty() {
                 None
             } else {
-                Some(seal(
-                    &key(&self.state),
-                    org,
-                    app,
-                    volume,
-                    version,
-                    "session",
-                    session,
-                ))
+                Some(credentials.seal(&binding, "session", session))
             },
-            sealed_password: seal(
-                &key(&self.state),
-                org,
-                app,
-                volume,
-                version,
-                "password",
-                &repository_password,
-            ),
+            sealed_password: credentials.seal(&binding, "password", &repository_password),
             version,
+            credential_seal: credentials::WRITTEN,
             next_due_at: old.as_ref().map_or_else(Utc::now, |c| c.next_due_at),
             last_success_at: old.as_ref().and_then(|c| c.last_success_at),
             last_verified_at: old.as_ref().and_then(|c| c.last_verified_at),
@@ -401,13 +318,9 @@ impl Backups {
             .await
             .map_err(anyhow::Error::from)?
             .ok_or(BackupError::NotFound)?;
-        open(
-            &key(&self.state),
-            &config,
-            "password",
-            &config.sealed_password,
-        )
-        .map_err(BackupError::Internal)
+        Credentials::new(&self.state.secret)
+            .open(&config, "password", &config.sealed_password)
+            .map_err(BackupError::Internal)
     }
 
     pub async fn restore_status(
@@ -789,7 +702,7 @@ impl Backups {
         .await
         .map_err(anyhow::Error::from)?
         .ok_or(BackupError::NotFound)?;
-        let k = key(&self.state);
+        let k = Credentials::new(&self.state.secret);
         let operation = match a.operation.as_str() {
             "backup" => BackupOperation::BACKUP_OPERATION_BACKUP,
             "restore" => BackupOperation::BACKUP_OPERATION_RESTORE,
@@ -830,18 +743,21 @@ impl Backups {
             endpoint: c.endpoint.clone(),
             bucket: c.bucket.clone(),
             repo_prefix: c.repo_prefix.clone(),
-            access_key_id: open(&k, &c, "access", &c.sealed_access_key)
+            access_key_id: k
+                .open(&c, "access", &c.sealed_access_key)
                 .map_err(BackupError::Internal)?,
-            secret_access_key: open(&k, &c, "secret", &c.sealed_secret)
+            secret_access_key: k
+                .open(&c, "secret", &c.sealed_secret)
                 .map_err(BackupError::Internal)?,
             session_token: c
                 .sealed_session
                 .as_ref()
-                .map(|b| open(&k, &c, "session", b))
+                .map(|b| k.open(&c, "session", b))
                 .transpose()
                 .map_err(BackupError::Internal)?
                 .unwrap_or_default(),
-            repository_password: open(&k, &c, "password", &c.sealed_password)
+            repository_password: k
+                .open(&c, "password", &c.sealed_password)
                 .map_err(BackupError::Internal)?,
             organisation_id: a.organisation_id.to_string(),
             source_path,

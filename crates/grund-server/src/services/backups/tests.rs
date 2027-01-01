@@ -1,4 +1,5 @@
 use super::*;
+use anyhow::Context;
 use clap::Parser;
 use grund_config::app::spec::{AppName, AppSettings};
 use grund_domain::{
@@ -14,7 +15,7 @@ struct TestConfig {
     config: crate::config::ServeConfig,
 }
 
-async fn state(pool: sqlx::PgPool) -> anyhow::Result<State> {
+pub(super) async fn state(pool: sqlx::PgPool) -> anyhow::Result<State> {
     grund_store::migrate(&pool).await?;
     let mut config =
         TestConfig::try_parse_from(["test", "--database-url", "postgres://unused/test"])?.config;
