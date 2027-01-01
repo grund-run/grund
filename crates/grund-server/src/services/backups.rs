@@ -22,22 +22,11 @@ use crate::{
 };
 
 mod credentials;
+mod error;
+mod hosted_restore;
 
 use credentials::{Binding, Credentials};
-
-#[derive(Debug, thiserror::Error)]
-pub enum BackupError {
-    #[error("no such backup or app-owned volume")]
-    NotFound,
-    #[error("backup destination version changed")]
-    Conflict,
-    #[error("this volume is not an attached, managed, backup-requested volume")]
-    Ineligible,
-    #[error("invalid backup destination: {0}")]
-    Invalid(String),
-    #[error(transparent)]
-    Internal(#[from] anyhow::Error),
-}
+pub use error::BackupError;
 
 #[derive(Debug, Clone)]
 pub struct BackupView {
@@ -551,20 +540,7 @@ impl Backups {
             return Err(BackupError::Conflict);
         }
         if let Some(size_gib) = source_row.size_gib {
-            let snapshot_id = snapshot_uuid.ok_or_else(|| {
-                BackupError::Invalid("a hosted recovery-point ID must be a snapshot UUID".into())
-            })?;
-            if !source_row.backup
-                || !matches!(
-                    source_row.status.as_str(),
-                    "attached" | "available" | "lost"
-                )
-            {
-                return Err(BackupError::Ineligible);
-            }
-            if source_row.status == "lost" && source_row.lost_snapshot_id.is_none() {
-                return Err(BackupError::Ineligible);
-            }
+            let snapshot_id = hosted_restore::restorable(&source_row, app, snapshot_uuid)?;
             let backend = self.state.volume_backend().ok_or(BackupError::Ineligible)?;
             let spec = VolumeSpec {
                 name: name.to_owned(),
@@ -607,15 +583,7 @@ impl Backups {
                 )
                 .await
                 .map_err(BackupError::Internal)?;
-            self.state
-                .agents()
-                .publish_in(work.sql(), machine)
-                .await
-                .map_err(BackupError::Internal)?;
-            work.commit()
-                .await
-                .map_err(|e| BackupError::Internal(e.into()))?;
-            self.state.wakes.documents_changed();
+            self.publish_restore(work, machine).await?;
             return Ok(attempt_id);
         }
         let eligible: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM grund_machines m JOIN grund_machine_presence p ON p.machine_id = m.machine_id WHERE m.machine_id=$1 AND m.pool_organisation_id=$2 AND ((m.state='active' AND m.pool <> 'management' AND m.minted_by LIKE 'account:%') OR (m.pool='management' AND m.state='leased')) AND m.cordoned_at IS NULL AND p.capabilities->>'volumes' = 'true')")
@@ -670,16 +638,18 @@ impl Backups {
         sqlx::query("INSERT INTO grund_volume_backup_attempts (organisation_id,app_id,volume_id,attempt_id,machine_id,placement_generation,operation,source_volume_id,destination_volume_id,snapshot_id,status) VALUES ($1,$2,$3,$4,$5,$6,'restore',$3,$7,$8,'pending')")
             .bind(org).bind(app).bind(source).bind(attempt_id).bind(machine).bind(source_row.stream_version).bind(new_volume).bind(snapshot)
             .execute(&mut **work.sql()).await.map_err(anyhow::Error::from)?;
-        self.state
-            .agents()
-            .publish_in(work.sql(), machine)
-            .await
-            .map_err(BackupError::Internal)?;
-        work.commit()
-            .await
-            .map_err(|e| BackupError::Internal(e.into()))?;
-        self.state.wakes.documents_changed();
+        self.publish_restore(work, machine).await?;
         Ok(attempt_id)
+    }
+
+    async fn publish_restore(&self, mut work: Work<'_>, machine: Uuid) -> Result<(), BackupError> {
+        let agents = self.state.agents();
+        let published = agents.publish_in(work.sql(), machine).await;
+        published.map_err(BackupError::Internal)?;
+        let committed = work.commit().await;
+        committed.map_err(|e| BackupError::Internal(e.into()))?;
+        self.state.wakes.documents_changed();
+        Ok(())
     }
 
     pub async fn for_machine(&self, machine: Uuid) -> Result<Option<BackupWork>, BackupError> {

@@ -7,7 +7,7 @@ use uuid::Uuid;
 mod cleanup;
 pub use cleanup::{CleanupRow, pending_ack, pending_cleanup};
 
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, Default, FromRow)]
 pub struct VolumeRow {
     pub organisation_id: Uuid,
     pub app_id: Uuid,
