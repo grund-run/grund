@@ -21,11 +21,11 @@ use crate::{
 use super::app_telemetry::{self, LogOptions, LogsArgs, MetricOptions, MetricsArgs};
 
 mod deploy;
+mod file;
 mod mutate;
 mod prune;
 
 const SERVICE: &str = "grund.stack.v1.StackService";
-const MAX_FILE_BYTES: u64 = grund_config::stack::MAX_FILE_BYTES as u64;
 const MAX_SECRET_INPUT_BYTES: u64 = 512 * 1024;
 
 pub type StacksCommand = Noun<StacksAction>;
@@ -204,20 +204,6 @@ pub struct DeployArgs {
 
 fn rpc(method: &str) -> String {
     format!("{SERVICE}/{method}")
-}
-
-fn read_definition(path: &std::path::Path) -> CliResult<(String, grund_config::stack::Definition)> {
-    let mut text = String::new();
-    std::fs::File::open(path)?
-        .take(MAX_FILE_BYTES + 1)
-        .read_to_string(&mut text)?;
-    if text.len() as u64 > MAX_FILE_BYTES {
-        return Err(CliError::usage("stack file exceeds 1 MiB").field(path.display().to_string()));
-    }
-    let definition = grund_config::stack::parse(&text).map_err(|error| {
-        CliError::new(Code::Invalid, error.to_string()).field(path.display().to_string())
-    })?;
-    Ok((text, definition))
 }
 
 fn secret_name(text: &str) -> CliResult<(&str, &str)> {
@@ -498,26 +484,6 @@ pub async fn run(ctx: &Ctx, action: StacksAction) -> CliResult<Output> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn deploy_input_accepts_public_lists_without_rewriting_the_submitted_yaml() {
-        let yaml = "stack:\n  name: demo\n  public: [{service: web, port: http}, {service: api, port: rpc}]\n  services:\n    web:\n      image: nginx\n      ports: [{name: http, port: 80, protocol: http}]\n    api:\n      image: nginx\n      ports: [{name: rpc, port: 8080, protocol: h2c}]\n";
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("grund.yaml");
-        std::fs::write(&path, yaml).unwrap();
-        let (submitted, definition) = read_definition(&path).unwrap();
-        assert_eq!(submitted, yaml);
-        for service in ["web", "api"] {
-            assert!(definition.service(service, None).unwrap().0.ports[0].public);
-        }
-        std::fs::write(
-            &path,
-            yaml.replace("{service: api, port: rpc}", "{service: web, port: http}"),
-        )
-        .unwrap();
-        let error = read_definition(&path).unwrap_err();
-        assert!(error.to_string().contains("stack.public[1].service"));
-    }
 
     #[test]
     fn secret_input_is_an_object_of_nonempty_write_only_values() {

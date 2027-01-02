@@ -896,6 +896,9 @@ grund stack logs shop --service web --follow
 grund stack metrics shop --service database --range hour
 ```
 
+The instance validates the stack file when it previews or deploys it, so a CLI
+older than its instance sends fields and template `settings` the instance added
+since; a refusal names the field, as `stack.services.db.settings.logical_replication`.
 `--service web` updates only that service and refuses hidden sibling changes.
 Removing a service also needs its explicit `--confirm-remove NAME`; omission
 never purges data. Stack deletion drains and fences writers before the existing

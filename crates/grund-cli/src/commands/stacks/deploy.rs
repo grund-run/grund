@@ -1,7 +1,7 @@
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{DeployArgs, finish, launch_secrets, read_definition, rpc, version};
+use super::{DeployArgs, file, finish, launch_secrets, rpc, version};
 use crate::{api::Api, context::Ctx, error::CliResult, output::Output};
 
 pub(super) async fn deploy(
@@ -10,7 +10,7 @@ pub(super) async fn deploy(
     org: &str,
     mut args: DeployArgs,
 ) -> CliResult<Output> {
-    let (yaml, definition) = read_definition(&args.file)?;
+    let yaml = file::read(&args.file)?;
     let preview_request = json!({"organisation": org, "yaml": yaml, "service": args.service.as_deref().unwrap_or_default(), "refreshTemplate": args.refresh_template.as_deref().unwrap_or_default()});
     let preview = api
         .call(&rpc("PreviewStack"), preview_request.clone())
@@ -28,12 +28,9 @@ pub(super) async fn deploy(
         None => version(&preview["preview"]["expectedVersion"])?,
     };
     if expected == 0 && !args.secrets_stdin {
-        for (service, definition) in &definition.services {
-            for name in definition.app.secrets.values() {
-                let target = format!("{service}/{name}");
-                if !args.secrets.contains(&target) {
-                    args.secrets.push(target);
-                }
+        for target in file::secret_targets(&args.file, &yaml)? {
+            if !args.secrets.contains(&target) {
+                args.secrets.push(target);
             }
         }
     }

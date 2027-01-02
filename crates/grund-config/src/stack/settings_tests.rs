@@ -71,3 +71,20 @@ fn logical_settings_round_trip_through_the_written_file() {
     let written = crate::yaml::to_string(&crate::app::file::read(&text).unwrap());
     assert_eq!(parse(&written).unwrap(), definition);
 }
+
+#[test]
+fn a_non_boolean_logical_replication_names_the_field_and_what_it_expects() {
+    for value in ["yes", "1", "on"] {
+        let error = parse(&LOGICAL.replace("true", value)).unwrap_err();
+        assert_eq!(
+            error.field, "stack.services.db.settings.logical_replication",
+            "{value}: {error:?}"
+        );
+        assert!(
+            error
+                .problem
+                .contains("invalid boolean (true or false expected)"),
+            "{value}: {error:?}"
+        );
+    }
+}

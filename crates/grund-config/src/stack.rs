@@ -16,6 +16,7 @@ use crate::app::spec::{AppSettings, AppSpec, SpecError};
 mod graph;
 pub mod hosts;
 pub mod keep;
+pub mod launch;
 mod public;
 
 pub mod settings;
