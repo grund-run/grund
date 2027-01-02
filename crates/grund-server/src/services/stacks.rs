@@ -1,7 +1,6 @@
 //! Whole-bundle admission and durable, ordered app coordination.
 
 mod capacity;
-mod copies;
 pub mod declared;
 pub mod hosts;
 mod identity;
@@ -502,8 +501,7 @@ impl Stacks {
                     });
             }
             if let Some(template) = catalogue {
-                let at = (org, definition.name.as_str(), name.as_str());
-                copies::configure(&self.state.pool, at, service, (template, &mut spec)).await?;
+                template.configure(&mut spec, service.settings.as_ref());
             }
             for reference in &refs {
                 let producer = definition

@@ -18,7 +18,7 @@ pub const WAL_KEEP: &str = "GRUND_POSTGRES_MAX_SLOT_WAL_KEEP_SIZE";
 /// The default `max_slot_wal_keep_size` in MiB, when the volume can hold it.
 pub const DEFAULT_WAL_KEEP_MIB: u64 = 2048;
 
-pub(super) const SCRIPT: &str = concat!(
+const SCRIPT: &str = concat!(
     include_str!("../postgres-start.sh"),
     "eval \"$GRUND_POSTGRES_SERVE\"\n"
 );
