@@ -56,7 +56,12 @@ impl Backups {
             tracing::warn!(volume = %copy.volume_id, "a scratch copy is claimed outside its scratch stack");
             return Ok(Step::Waiting);
         };
-        let key = format!("scratch-copy-expiry:{}", copy.volume_id);
+        let view = self.state.stacks().get(org, &copy.stack_name, None).await;
+        let view = view.map_err(|e| ScratchError::Internal(anyhow::anyhow!("{e}")))?;
+        if matches!(view.status.as_str(), "deleting" | "deleted") {
+            return Ok(Step::Waiting);
+        }
+        let key = expiry_key(copy.volume_id, row.stream_version);
         let deletion = StackDeletion {
             actor: copy.leased_by,
             org,
@@ -92,4 +97,8 @@ impl Backups {
         self.state.wakes.documents_changed();
         Ok(Step::Removed)
     }
+}
+
+fn expiry_key(copy: Uuid, version: i64) -> String {
+    format!("scratch-copy-expiry:{copy}:{version}")
 }
