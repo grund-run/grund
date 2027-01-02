@@ -23,6 +23,7 @@ mod expiry;
 mod lease;
 mod machine;
 mod plan;
+mod source;
 
 pub use checks::{DEFAULT_TTL, MAX_TTL, MIN_TTL};
 pub use error::ScratchError;
@@ -60,7 +61,6 @@ impl Backups {
         let ttl = checks::ttl(r.ttl)?;
         checks::stack_name(&r.stack)?;
         let id = Uuid::now_v7();
-        let name = checks::copy_name(r.name.clone(), &r.source, id)?;
         let mut work = Work::begin(&self.state.events, id, &actor.to_string()).await?;
         plan::lock(&mut work, org).await?;
         if let Some(earlier) = plan::replay(&mut work, org, receipt, id).await? {
@@ -70,7 +70,8 @@ impl Backups {
             source,
             snapshot,
             machine,
-        } = plan::plan(&mut work, org, &r, &name).await?;
+            name,
+        } = plan::plan(&mut work, org, &r, id).await?;
         let at = Utc::now();
         let lease = Lease {
             source_volume_id: source.volume_id,

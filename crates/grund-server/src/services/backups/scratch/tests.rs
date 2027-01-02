@@ -9,6 +9,7 @@ mod cleanup;
 mod expiry;
 mod expiry_stack;
 mod fixture;
+mod naming;
 mod refusals;
 
 use fixture::{source, untouched};

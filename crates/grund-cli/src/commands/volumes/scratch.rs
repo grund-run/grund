@@ -4,6 +4,10 @@ use uuid::Uuid;
 
 use crate::{api::Api, commands::dry_run, context::Ctx, error::CliResult, output::Output};
 
+mod ttl;
+
+use ttl::ttl;
+
 const SERVICE: &str = "grund.volume.v1.ScratchCopyService";
 
 const COPIES: &[(&str, &str)] = &[
@@ -21,7 +25,10 @@ pub enum ScratchAction {
         about = "Restore a volume's backup into a new copy that only a new scratch stack may claim until it expires"
     )]
     Restore {
-        #[arg(help = "The source volume; it, its app and its backups are never changed")]
+        #[arg(
+            value_name = "VOLUME|APP/MOUNT",
+            help = "The source: its volume name (NAME in grund volume list), or APP/MOUNT; it, its app and its backups are never changed"
+        )]
         volume: String,
         #[arg(
             long,
@@ -67,23 +74,6 @@ pub enum ScratchAction {
         #[arg(long, help = "Show the request instead of sending it")]
         dry_run: bool,
     },
-}
-
-pub(super) fn ttl(text: &str) -> Result<u32, String> {
-    let factor = match text.chars().last() {
-        Some('m') => 60,
-        Some('h') => 3600,
-        Some('d') => 86400,
-        _ => 0,
-    };
-    text[..text.len().saturating_sub(1)]
-        .parse::<u32>()
-        .ok()
-        .and_then(|n| n.checked_mul(factor))
-        .filter(|seconds| (60..=7 * 86400).contains(seconds))
-        .ok_or_else(|| {
-            "use 1m to 168h, in whole minutes, hours or days (for example 90m, 24h or 2d)".into()
-        })
 }
 
 pub(super) fn request(org: &str, action: &ScratchAction) -> Option<(&'static str, Value)> {
