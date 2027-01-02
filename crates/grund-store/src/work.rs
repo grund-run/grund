@@ -27,6 +27,8 @@ use crate::{
     projections,
 };
 
+mod observe;
+
 /// Why a unit of work failed.
 #[derive(Debug, thiserror::Error)]
 pub enum WorkError {

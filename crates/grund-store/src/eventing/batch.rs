@@ -22,6 +22,7 @@ pub struct Batch<'a> {
     pub(super) reads: BTreeMap<String, (Option<String>, i64)>,
     pub(super) changes: BTreeMap<String, Change>,
     pub(super) extra: BTreeMap<&'static str, Codec>,
+    pub(super) locking: bool,
 }
 
 impl Batch<'_> {
@@ -34,7 +35,9 @@ impl Batch<'_> {
 
     pub(super) async fn route(&mut self, id: &StreamId) -> Result<Option<PartitionKey>, Failure> {
         if !self.reads.contains_key(id.as_str()) {
-            lock_stream(&mut self.tx, id.as_str()).await?;
+            if self.locking {
+                lock_stream(&mut self.tx, id.as_str()).await?;
+            }
             let row:Option<(String,i64)>=sqlx::query_as("SELECT partition_key,version FROM mire_streams WHERE tenant='grund' AND stream_id=$1")
                 .bind(id.as_str()).fetch_optional(&mut *self.tx).await?;
             self.reads.insert(

@@ -21,6 +21,9 @@ impl Batch<'_> {
         let Some(first) = events.first() else {
             return Ok(());
         };
+        if !self.locking {
+            return Err(Failure::Invalid("read-only batch"));
+        }
         let category = A::stream_category();
         let stream = StreamId::for_aggregate(category, local)?;
         let (key, head) = self

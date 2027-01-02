@@ -7,6 +7,7 @@ mod decision;
 mod failure;
 mod journal;
 mod keys;
+mod observe;
 mod setup;
 mod stage;
 mod states;
@@ -114,6 +115,7 @@ impl Log {
             reads: BTreeMap::new(),
             changes: BTreeMap::new(),
             extra: BTreeMap::new(),
+            locking: true,
         })
     }
 

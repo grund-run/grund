@@ -21,6 +21,7 @@ pub mod apps;
 pub mod backup;
 pub mod billing_epochs;
 pub mod certificates;
+pub mod coordinator_leases;
 pub mod delivery;
 pub mod device_logins;
 pub mod doctor;
