@@ -1,7 +1,10 @@
 use super::*;
 
+mod consumer;
 #[cfg(test)]
 mod tests;
+
+pub(super) use consumer::claim;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct Owner {
@@ -11,6 +14,8 @@ pub(super) struct Owner {
     pub(super) inode: u64,
     #[serde(default)]
     pub(super) deleting: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) custody: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -19,29 +24,6 @@ pub(super) struct BlockOwner {
     pub(super) volume_id: String,
     #[serde(default)]
     pub(super) deleting: bool,
-}
-
-pub(super) trait Consumed: Serialize {
-    fn consumer(&mut self) -> &mut String;
-    fn deleting(&self) -> bool;
-}
-
-impl Consumed for Owner {
-    fn consumer(&mut self) -> &mut String {
-        &mut self.app_id
-    }
-    fn deleting(&self) -> bool {
-        self.deleting
-    }
-}
-
-impl Consumed for BlockOwner {
-    fn consumer(&mut self) -> &mut String {
-        &mut self.app_id
-    }
-    fn deleting(&self) -> bool {
-        self.deleting
-    }
 }
 
 pub(super) fn owner_path(owners: &Path, id: &str) -> PathBuf {
@@ -128,18 +110,4 @@ pub(super) fn replace_record<T: Serialize>(
     fs::rename(&temp, owner_path(owners, id))?;
     directory(owners)?.sync_all()?;
     Ok(())
-}
-
-pub(super) fn claim<T: Consumed>(
-    owners: &Path,
-    id: &str,
-    app: &str,
-    record: &mut T,
-) -> anyhow::Result<()> {
-    ensure!(!record.deleting(), "volume {id} is being deleted");
-    if record.consumer() == app {
-        return Ok(());
-    }
-    *record.consumer() = app.into();
-    replace_record(owners, id, "claiming", record)
 }

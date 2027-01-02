@@ -1017,7 +1017,7 @@ impl Volumes {
                 .map_err(volume_work)?;
             let state = work.load_volume(id).await.map_err(volume_work)?;
             if state.organisation_id != Some(org)
-                || state.app_id != Some(app)
+                || state.app_id.is_some_and(|current| current != app)
                 || !state.purge_after.is_some_and(|due| at >= due)
                 || !matches!(
                     state.status,
@@ -1092,7 +1092,7 @@ async fn purge_in(
     work.volume(row.volume_id, command)
         .await
         .map_err(volume_work)?;
-    sqlx::query("DELETE FROM grund_volume_backup_attempts WHERE organisation_id = $1 AND app_id = $2 AND volume_id = $3")
+    sqlx::query("DELETE FROM grund_volume_backup_attempts WHERE organisation_id = $1 AND app_id = $2 AND volume_id = $3 AND (operation <> 'restore' OR destination_volume_id IS NULL)")
         .bind(row.organisation_id).bind(row.app_id).bind(row.volume_id).execute(&mut **work.sql()).await.map_err(anyhow::Error::from)?;
     sqlx::query("DELETE FROM grund_volume_backup_points WHERE organisation_id = $1 AND app_id = $2 AND volume_id = $3")
         .bind(row.organisation_id).bind(row.app_id).bind(row.volume_id).execute(&mut **work.sql()).await.map_err(anyhow::Error::from)?;

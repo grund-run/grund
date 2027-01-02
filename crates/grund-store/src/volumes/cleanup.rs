@@ -75,7 +75,22 @@ async fn enqueue(
     requested_at: DateTime<Utc>,
     version: i64,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("INSERT INTO grund_volume_cleanup (organisation_id, app_id, volume_id, machine_id, requested_at, stream_version) SELECT $1, app_id, $2, $3, $4, $5 FROM grund_volumes WHERE volume_id = $2 AND source IS NULL AND size_gib IS NULL ON CONFLICT (organisation_id, volume_id) DO UPDATE SET stream_version = EXCLUDED.stream_version WHERE grund_volume_cleanup.stream_version < EXCLUDED.stream_version")
+    sqlx::query("INSERT INTO grund_volume_cleanup (organisation_id, app_id, volume_id, machine_id, requested_at, stream_version) SELECT $1, COALESCE((SELECT a.app_id FROM grund_volume_backup_attempts a WHERE a.organisation_id = $1 AND a.destination_volume_id = $2 AND a.operation = 'restore' ORDER BY a.attempt_id DESC LIMIT 1), app_id), $2, $3, $4, $5 FROM grund_volumes WHERE volume_id = $2 AND source IS NULL AND size_gib IS NULL ON CONFLICT (organisation_id, volume_id) DO UPDATE SET stream_version = EXCLUDED.stream_version WHERE grund_volume_cleanup.stream_version < EXCLUDED.stream_version")
         .bind(org).bind(volume_id).bind(machine).bind(requested_at).bind(version).execute(conn).await?;
     Ok(())
+}
+
+pub async fn rename_restored_cleanups(conn: &mut PgConnection) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        "UPDATE grund_volume_cleanup c SET app_id = o.app_id FROM (SELECT p.organisation_id, p.volume_id, \
+           (SELECT a.app_id FROM grund_volume_backup_attempts a WHERE a.organisation_id = p.organisation_id \
+              AND a.destination_volume_id = p.volume_id AND a.operation = 'restore' \
+              ORDER BY a.attempt_id DESC LIMIT 1) AS app_id \
+           FROM grund_volume_cleanup p WHERE p.acknowledged_at IS NULL) o \
+         WHERE c.organisation_id = o.organisation_id AND c.volume_id = o.volume_id \
+           AND c.acknowledged_at IS NULL AND c.app_id <> o.app_id \
+         RETURNING c.machine_id",
+    )
+    .fetch_all(conn)
+    .await
 }

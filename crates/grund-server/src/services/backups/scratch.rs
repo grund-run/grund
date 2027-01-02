@@ -17,6 +17,7 @@ use uuid::Uuid;
 use super::Backups;
 
 mod checks;
+mod cleanup;
 mod error;
 mod expiry;
 mod lease;

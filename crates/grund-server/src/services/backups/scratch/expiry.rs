@@ -26,6 +26,9 @@ impl Backups {
         let at: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
             .fetch_one(&self.state.pool)
             .await?;
+        if let Err(error) = self.rename_copy_cleanups().await {
+            tracing::warn!(error = %error, "renaming scratch copy erasures waits for the next pass");
+        }
         let mut removed = 0;
         for copy in volume_copies::due(&self.state.pool, at).await? {
             match self.expire(&copy).await {

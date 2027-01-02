@@ -39,7 +39,11 @@ fn a_managed_directory_follows_its_new_consumer_with_its_bytes() {
         "the previous consumer may not restart on the volume"
     );
     verify_bind(&base, &[], &new).unwrap();
-    assert!(delete_managed(&base, "app-a", ID).is_err());
+    prepare(&base, &[], "app-c", &[mount(ID)]).unwrap();
+    assert!(
+        delete_managed(&base, "app-b", ID).is_err(),
+        "an earlier consumer may not erase it"
+    );
     assert!(Path::new(&new.source).join("marker").exists());
     fs::remove_dir_all(base).unwrap();
 }
@@ -54,6 +58,7 @@ fn a_record_being_deleted_is_never_claimed() {
         device: 1,
         inode: 1,
         deleting: true,
+        custody: None,
     };
     create_record(&owners, ID, &record).unwrap();
     assert!(claim(&owners, ID, "app-b", &mut record).is_err());
@@ -88,4 +93,39 @@ fn any_canonical_volume_id_is_a_block_identity_not_only_an_app_derived_one() {
     let app = Uuid::from_u128(7);
     let legacy = Uuid::new_v5(&app, b"data").to_string();
     assert_eq!(block_identity(&legacy).unwrap().to_string(), legacy);
+}
+
+#[test]
+fn a_directory_stays_erasable_by_the_app_it_was_created_for() {
+    let base = scratch("custody");
+    let restored = restore_target(&base, "source-app", ID).unwrap();
+    fs::write(restored.join("marker"), b"copy").unwrap();
+    assert!(
+        delete_managed(&base, "scratch-app", ID).is_err(),
+        "a never-mounted copy belongs to the app its restore named"
+    );
+    prepare(&base, &[], "scratch-app", &[mount(ID)]).unwrap();
+    let (_, owners) = managed_roots(&base).unwrap();
+    let record = read_owner(&owners, ID).unwrap().unwrap();
+    assert_eq!(
+        (record.app_id.as_str(), record.custody.as_deref()),
+        ("scratch-app", Some("source-app"))
+    );
+    assert!(delete_managed(&base, "source-app", ID).unwrap());
+    assert!(!restored.exists(), "the copy is erased");
+    fs::remove_dir_all(base).unwrap();
+}
+
+#[test]
+fn a_record_from_before_custody_keeps_the_consumer_it_replaces() {
+    let base = scratch("legacy");
+    let restored = restore_target(&base, "source-app", ID).unwrap();
+    let (_, owners) = managed_roots(&base).unwrap();
+    let mut record = read_owner(&owners, ID).unwrap().unwrap();
+    record.custody = None;
+    replace_record(&owners, ID, "legacy", &record).unwrap();
+    prepare(&base, &[], "scratch-app", &[mount(ID)]).unwrap();
+    assert!(delete_managed(&base, "source-app", ID).unwrap());
+    assert!(!restored.exists(), "the app it replaced may still erase it");
+    fs::remove_dir_all(base).unwrap();
 }

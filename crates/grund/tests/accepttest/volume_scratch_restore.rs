@@ -9,11 +9,11 @@ use crate::accepttest::{
 };
 
 const VOLUMES: &str = "/grund.volume.v1.VolumeService";
-const DAILY: &str =
+pub(super) const DAILY: &str =
     "      volumes:\n        data:\n          path: /data\n          backup: daily\n";
 const COPY: &str = "      volumes:\n        data:\n          path: /data\n          name: shop-db-copy\n          existing: true\n";
 
-async fn until(
+pub(super) async fn until(
     f: &Forest,
     what: &str,
     mut read: impl AsyncFnMut() -> anyhow::Result<Option<Value>>,
@@ -32,7 +32,7 @@ async fn until(
     }
 }
 
-async fn scratch(f: &Forest, method: &str, body: Value) -> anyhow::Result<Value> {
+pub(super) async fn scratch(f: &Forest, method: &str, body: Value) -> anyhow::Result<Value> {
     f.when
         .calling(&format!("{SCRATCH}/{method}"), &body.to_string())
         .await?;
@@ -40,7 +40,7 @@ async fn scratch(f: &Forest, method: &str, body: Value) -> anyhow::Result<Value>
     f.then.json()
 }
 
-async fn point(f: &Forest, source: &Value) -> anyhow::Result<Value> {
+pub(super) async fn point(f: &Forest, source: &Value) -> anyhow::Result<Value> {
     let endpoint = s3_endpoint().await?;
     let body = json!({"organisation": f.org, "app": source["app"], "volumeId": source["volumeId"],
         "expectedVersion": "0", "idempotencyKey": "scratch-destination", "endpoint": endpoint,

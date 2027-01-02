@@ -5,7 +5,7 @@ use sqlx::{FromRow, PgConnection, PgExecutor};
 use uuid::Uuid;
 
 mod cleanup;
-pub use cleanup::{CleanupRow, pending_ack, pending_cleanup};
+pub use cleanup::{CleanupRow, pending_ack, pending_cleanup, rename_restored_cleanups};
 
 #[derive(Debug, Clone, Default, FromRow)]
 pub struct VolumeRow {

@@ -6,6 +6,7 @@ use uuid::Uuid;
 use super::{ScratchError, ScratchRequest};
 use crate::services::{BackupsState, backups::tests::state};
 
+mod cleanup;
 mod expiry;
 mod fixture;
 
