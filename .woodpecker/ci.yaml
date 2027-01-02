@@ -178,10 +178,11 @@ steps:
       # each restores and saves its own snapshot.
       CARGO_TARGET_DIR: target/test
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
-      # Three rustc jobs on ratchet: four test builds of native Mire's graph
-      # (about 2 GiB each) filled the 8 GiB step and the kernel killed rustc
-      # (pipelines 525, 526).
-      RATCHET_JOBS: "3"
+      # Two rustc jobs on ratchet: test builds of native Mire's graph (about
+      # 2 GiB each, grund-proto's lib test the largest) filled the 8 GiB step
+      # and the kernel killed rustc with four (pipelines 525, 526) and three
+      # (527) jobs.
+      RATCHET_JOBS: "2"
       # The store's #[sqlx::test]s create a database per test from this one.
       DATABASE_URL: postgres://grund:grund@postgres:5432/grund
       GRUND_ACCEPT_DATABASE_URL: postgres://grund:grund@postgres:5432/grund
