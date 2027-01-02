@@ -10,7 +10,7 @@ use grund_config::app::spec::VolumeSpec;
 use grund_domain::volume::VolumeCommand;
 use grund_proto::grund::agent::v1::{BackupOperation, BackupWork};
 use grund_store::{
-    backup::{self, BackupConfig, RecoveryPoint},
+    backup::{self, BackupConfig, RecoveryPoint, restore},
     volumes::{self, Receipt},
     work::Work,
 };
@@ -24,6 +24,7 @@ use crate::{
 mod credentials;
 mod error;
 mod hosted_restore;
+mod placement;
 
 use credentials::{Binding, Credentials};
 pub use error::BackupError;
@@ -573,9 +574,8 @@ impl Backups {
             self.publish_restore(work, machine).await?;
             return Ok(attempt_id);
         }
-        let eligible: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM grund_machines m JOIN grund_machine_presence p ON p.machine_id = m.machine_id WHERE m.machine_id=$1 AND m.pool_organisation_id=$2 AND ((m.state='active' AND m.pool <> 'management' AND m.minted_by LIKE 'account:%') OR (m.pool='management' AND m.state='leased')) AND m.cordoned_at IS NULL AND p.capabilities->>'volumes' = 'true')")
-            .bind(machine).bind(org).fetch_one(&mut **work.sql()).await.map_err(anyhow::Error::from)?;
-        if !eligible {
+        let eligible = restore::eligible_machine(&mut **work.sql(), org, machine).await;
+        if !eligible.map_err(anyhow::Error::from)? {
             return Err(BackupError::NotFound);
         }
         if !matches!(source_row.status.as_str(), "attached" | "available") {
@@ -752,41 +752,6 @@ impl Backups {
         backup::schedule_probe(&self.state.pool).await?;
         backup::schedule_prune(&self.state.pool).await?;
         self.place_restores().await?;
-        Ok(())
-    }
-    async fn place_restores(&self) -> anyhow::Result<()> {
-        for attempt in backup::completed_restores(&self.state.pool).await? {
-            let Some(destination) = attempt.destination_volume_id else {
-                continue;
-            };
-            let mut work =
-                Work::begin(&self.state.events, attempt.attempt_id, "grund/restore").await?;
-            let live = work
-                .app_decide(attempt.app_id, |current| {
-                    if current.exists
-                        && !current.deleted
-                        && current.organisation_id == attempt.organisation_id
-                    {
-                        Ok((vec![], true))
-                    } else {
-                        Ok((vec![], false))
-                    }
-                })
-                .await?
-                .1;
-            if !live {
-                continue;
-            }
-            work.volume(
-                destination,
-                VolumeCommand::Place {
-                    machine_id: attempt.machine_id,
-                    at: Utc::now(),
-                },
-            )
-            .await?;
-            work.commit().await?;
-        }
         Ok(())
     }
 }

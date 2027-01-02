@@ -55,10 +55,10 @@ pub(super) async fn state(pool: sqlx::PgPool) -> anyhow::Result<State> {
     })
 }
 
-struct Recovery {
-    org: Uuid,
-    stack: Uuid,
-    app: Uuid,
+pub(super) struct Recovery {
+    pub(super) org: Uuid,
+    pub(super) stack: Uuid,
+    pub(super) app: Uuid,
     source: Uuid,
 }
 
@@ -82,7 +82,7 @@ fn operation(kind: Kind) -> Operation {
     }
 }
 
-async fn recovery(state: &State) -> anyhow::Result<Recovery> {
+pub(super) async fn recovery(state: &State) -> anyhow::Result<Recovery> {
     let org = Uuid::now_v7();
     let stack = Uuid::now_v7();
     let app = Uuid::now_v7();
