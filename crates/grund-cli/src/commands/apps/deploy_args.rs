@@ -4,7 +4,6 @@ use clap::Args;
 
 use super::*;
 
-/// `grund app deploy`.
 #[derive(Debug, Args)]
 pub struct DeployArgs {
     #[arg(

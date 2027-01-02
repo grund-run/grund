@@ -50,8 +50,6 @@ pub(super) async fn deploy(ctx: &Ctx, api: &Api, org: &str, args: DeployArgs) ->
     ))
 }
 
-/// Each app to deploy with what it deploys: a spec from flags, or the file
-/// as written, for the instance to validate.
 fn sources(args: &DeployArgs) -> CliResult<Vec<(String, Value)>> {
     if let Some(image) = &args.image {
         let app = args.app.clone().ok_or_else(|| {

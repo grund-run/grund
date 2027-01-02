@@ -2,7 +2,6 @@ use clap::{Args, Subcommand};
 
 use super::*;
 
-/// Following a rollout until it ends.
 #[derive(Debug, Clone, Args)]
 pub struct Follow {
     #[arg(
@@ -19,7 +18,6 @@ pub struct Follow {
     pub timeout: u64,
 }
 
-/// `grund app update`.
 #[derive(Debug, Args)]
 pub struct UpdateArgs {
     #[arg(value_name = "APP")]
@@ -45,7 +43,6 @@ pub struct UpdateArgs {
     pub dry_run: bool,
 }
 
-/// `grund app set`.
 #[derive(Debug, Args)]
 pub struct SetArgs {
     #[arg(value_name = "APP")]
@@ -86,7 +83,6 @@ pub struct SetArgs {
     pub dry_run: bool,
 }
 
-/// What `grund app secret` does.
 #[derive(Debug, Subcommand)]
 pub enum SecretsAction {
     #[command(about = "The app's secrets: names and versions, never values")]

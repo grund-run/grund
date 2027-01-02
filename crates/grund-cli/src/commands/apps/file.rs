@@ -1,8 +1,3 @@
-//! Reading an app file for `grund app deploy`. The instance validates the
-//! file when it previews or deploys it; the CLI reads only which apps it
-//! declares, leniently, so a CLI older than its instance sends fields the
-//! instance added since.
-
 use std::{io::Read, path::Path};
 
 use crate::error::{CliError, CliResult, Code};
@@ -27,7 +22,6 @@ pub(super) fn read(path: &Path) -> CliResult<String> {
     Ok(text)
 }
 
-/// The apps to deploy: the one named, or every app the file declares.
 pub(super) fn targets(path: &Path, text: &str, app: Option<&str>) -> CliResult<Vec<String>> {
     let invalid = |field: &str, problem: &str| {
         CliError::new(Code::Invalid, format!("{}: {problem}", path.display())).field(field)

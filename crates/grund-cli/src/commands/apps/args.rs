@@ -3,10 +3,8 @@ use clap::Subcommand;
 use super::*;
 use crate::commands::Noun;
 
-/// `grund app`.
 pub type AppsCommand = Noun<AppsAction>;
 
-/// What `grund app` does.
 #[derive(Debug, Subcommand)]
 pub enum AppsAction {
     #[command(about = "The organisation's apps, by name")]

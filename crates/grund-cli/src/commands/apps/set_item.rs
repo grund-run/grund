@@ -1,6 +1,5 @@
 use clap::Subcommand;
 
-/// One setting `grund app set` changes.
 #[derive(Debug, Subcommand)]
 pub enum SetItem {
     #[command(about = "The image (a new release)")]

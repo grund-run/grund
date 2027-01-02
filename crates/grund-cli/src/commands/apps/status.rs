@@ -13,7 +13,6 @@ pub(super) async fn releases(api: &Api, org: &str, app: &str) -> CliResult<Vec<V
     Ok(answer["releases"].as_array().cloned().unwrap_or_default())
 }
 
-/// `grund.cli.v1.AppStatus` for an app as GetApp answers it.
 pub fn status(app: &Value) -> Value {
     let current = app["currentRelease"].as_u64().unwrap_or(0);
     let wanted = app["settings"]["copies"].as_u64().unwrap_or(1);

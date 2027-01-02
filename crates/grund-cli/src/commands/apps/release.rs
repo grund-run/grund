@@ -1,7 +1,3 @@
-//! One app's part of `grund app deploy`: create or scale it if asked, then
-//! make the release. A file is previewed by the instance first, so a file the
-//! instance refuses creates and scales nothing.
-
 use serde_json::{Value, json};
 
 use super::*;
@@ -74,7 +70,6 @@ fn merged(mut request: Value, source: &Value) -> Value {
     request
 }
 
-/// CreateApp for a new app, or Scale for an existing one given --copies.
 fn setup_calls(org: &str, app: &str, present: bool, copies: Option<u32>) -> Vec<(String, Value)> {
     let mut create = json!({"organisation": org, "name": app});
     if let Some(copies) = copies {
