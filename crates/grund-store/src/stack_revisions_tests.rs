@@ -4,13 +4,15 @@ use uuid::Uuid;
 use super::*;
 use crate::stacks::tests::fixture;
 
-#[sqlx::test(migrations = "./migrations")]
-async fn a_revision_the_state_dropped_is_still_read_from_its_fact(
-    pool: sqlx::PgPool,
+pub(crate) async fn revise_through(
+    events: &crate::eventing::Log,
+    id: Uuid,
+    first: &Revision,
+    mut operation: grund_domain::stack::Operation,
+    through: u32,
 ) -> anyhow::Result<()> {
-    let (events, _, id, first, mut operation) = fixture(&pool).await?;
-    let mut work = crate::work::Work::begin(&events, Uuid::now_v7(), "test").await?;
-    for number in 2..=150 {
+    let mut work = crate::work::Work::begin(events, Uuid::now_v7(), "test").await?;
+    for number in 2..=through {
         work.stack(
             id,
             Command::Complete {
@@ -38,6 +40,15 @@ async fn a_revision_the_state_dropped_is_still_read_from_its_fact(
         .await?;
     }
     work.commit().await?;
+    Ok(())
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_revision_the_state_dropped_is_still_read_from_its_fact(
+    pool: sqlx::PgPool,
+) -> anyhow::Result<()> {
+    let (events, _, id, first, operation) = fixture(&pool).await?;
+    revise_through(&events, id, &first, operation, 150).await?;
     let full = events.load::<Stack>(&id.to_string()).await?.unwrap();
     let cached = events
         .load_snapshotted::<Stack>(&id.to_string())

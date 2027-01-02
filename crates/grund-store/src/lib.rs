@@ -46,6 +46,7 @@ pub mod sessions;
 pub mod setup_links;
 pub mod signup_requests;
 pub mod social;
+pub mod stack_compaction;
 pub mod stack_inventory;
 pub mod stack_owners;
 pub mod stack_revisions;
@@ -63,9 +64,19 @@ use sqlx::PgPool;
 
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();
 
-/// Applies grund's migrations and mire's, in that order.
+/// Applies grund's migrations and mire's, in that order, and shrinks stack
+/// rows written before revision retention (`stack_compaction`).
 pub async fn migrate(pool: &PgPool) -> anyhow::Result<()> {
     MIGRATOR.run(pool).await.context("apply grund migrations")?;
+    let shrunk = stack_compaction::compact(pool)
+        .await
+        .context("compact stack read-model rows")?;
+    if shrunk > 0 {
+        tracing::info!(
+            shrunk,
+            "kept only the retained revisions in stack read-model rows"
+        );
+    }
     eventing::Log::new(pool.clone()).prepare().await?;
     Ok(())
 }

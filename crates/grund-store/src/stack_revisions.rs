@@ -32,4 +32,4 @@ pub async fn recorded(
 
 #[cfg(test)]
 #[path = "stack_revisions_tests.rs"]
-mod tests;
+pub(crate) mod tests;
