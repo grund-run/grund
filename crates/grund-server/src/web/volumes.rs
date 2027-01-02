@@ -24,6 +24,7 @@ use crate::{
 mod acts;
 mod attach;
 mod create;
+mod scratch;
 mod view;
 
 pub use acts::Act;
@@ -49,13 +50,17 @@ pub async fn volumes_page(
 ) -> PageResult {
     let membership = &member.membership;
     let org = membership.organisation_id;
-    let volumes = state
+    let mut volumes = state
         .volumes()
         .organisation(org, Filter::default())
         .await?
         .iter()
         .map(|volume| item(volume, &membership.role))
         .collect::<Vec<_>>();
+    let copies =
+        grund_store::volume_copies::find(&state.pool, org, grund_store::volume_copies::Key::All)
+            .await?;
+    scratch::annotate(&mut volumes, &copies);
     let attach = attach::panel(&state, org, &membership.role, &volumes).await?;
     let create = create::panel(&state, org, &membership.role).await?;
     signed_in_typed(

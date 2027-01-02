@@ -58,6 +58,7 @@ pub mod registry;
 pub mod relay_access;
 pub mod relay_enrollment;
 pub mod run;
+pub mod scratch;
 pub mod secret;
 pub mod secret_answers;
 pub mod secret_route;
@@ -78,7 +79,9 @@ use connectrpc::{
     ConnectError, ConnectRpcService, DeadlinePolicy, Limits,
     interceptor::{Interceptor, Next as InterceptNext, UnaryRequest, UnaryResponse},
 };
-use grund_proto::grund::volume::v1::VOLUME_SERVICE_SERVICE_NAME;
+use grund_proto::grund::volume::v1::{
+    SCRATCH_COPY_SERVICE_SERVICE_NAME, VOLUME_SERVICE_SERVICE_NAME,
+};
 use grund_proto::grund::{
     account::v1::ACCOUNT_SERVICE_SERVICE_NAME,
     agent::v1::{
@@ -575,6 +578,22 @@ pub const AUTHORIZATION: &[(&str, Requirement)] = &[
         Requirement::SessionOrFullToken,
     ),
     (
+        "/grund.volume.v1.ScratchCopyService/RestoreScratchCopy",
+        Requirement::SessionOrFullToken,
+    ),
+    (
+        "/grund.volume.v1.ScratchCopyService/ListScratchCopies",
+        Requirement::SessionOrFullToken,
+    ),
+    (
+        "/grund.volume.v1.ScratchCopyService/RenewScratchCopy",
+        Requirement::SessionOrFullToken,
+    ),
+    (
+        "/grund.volume.v1.ScratchCopyService/DiscardScratchCopy",
+        Requirement::SessionOrFullToken,
+    ),
+    (
         "/grund.domain.v1.DomainService/ListDomains",
         Requirement::SessionOrToken,
     ),
@@ -743,6 +762,10 @@ pub fn router(state: State) -> axum::Router {
         )
         .route_service(
             &format!("/{VOLUME_SERVICE_SERVICE_NAME}/{{method}}"),
+            volume_service(state.clone()),
+        )
+        .route_service(
+            &format!("/{SCRATCH_COPY_SERVICE_SERVICE_NAME}/{{method}}"),
             volume_service(state.clone()),
         )
         .route_service(
@@ -953,7 +976,9 @@ pub fn run_service(state: State) -> ConnectRpcService {
 pub fn volume_service(state: State) -> ConnectRpcService {
     let authorize = Authorize::new(&state);
     ConnectRpcService::new(
-        connectrpc::Router::new().add_service(Arc::new(volume::VolumeApi::new(state))),
+        connectrpc::Router::new()
+            .add_service(Arc::new(volume::VolumeApi::new(state.clone())))
+            .add_service(Arc::new(scratch::ScratchCopyApi::new(state))),
     )
     .with_limits(
         Limits::default()
@@ -2937,6 +2962,7 @@ mod tests {
             .add_service(Arc::new(UnusedStacks))
             .add_service(Arc::new(UnusedRuns))
             .add_service(Arc::new(UnusedVolumes))
+            .add_service(Arc::new(super::scratch::unused_tests::UnusedScratchCopies))
             .add_service(Arc::new(UnusedDomains))
             .add_service(Arc::new(UnusedNotifications))
             .add_service(Arc::new(UnusedTokens))

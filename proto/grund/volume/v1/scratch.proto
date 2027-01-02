@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: Apache-2.0
+syntax = "proto3";
+package grund.volume.v1;
+import "google/protobuf/timestamp.proto";
+
+// Scratch copies: a verified recovery point of an organisation volume,
+// restored on the source's machine into a new, unclaimed volume with a
+// bounded lifetime, to prove the restore or rehearse on a copy. While its
+// lease is live, only the scratch stack it names may claim it; when the
+// lease ends, that stack is deleted and the copy is erased. The source, its
+// volumes and its backups are never changed. Owners and admins only; every
+// act is audited.
+service ScratchCopyService {
+  rpc RestoreScratchCopy(RestoreScratchCopyRequest) returns (RestoreScratchCopyResponse);
+  rpc ListScratchCopies(ListScratchCopiesRequest) returns (ListScratchCopiesResponse) { option idempotency_level = NO_SIDE_EFFECTS; }
+  // Moves the expiry to ttl_seconds from now; a shorter lease is allowed.
+  rpc RenewScratchCopy(RenewScratchCopyRequest) returns (RenewScratchCopyResponse);
+  // Ends the lease now: the copy and its scratch stack are removed.
+  rpc DiscardScratchCopy(DiscardScratchCopyRequest) returns (DiscardScratchCopyResponse);
+}
+
+message ScratchCopy {
+  // The copy's volume name and ID.
+  string volume = 1;
+  string volume_id = 2;
+  // The source volume's name and ID, and the recovery point restored.
+  string source = 3;
+  string source_volume_id = 4;
+  string snapshot_id = 5;
+  // The only stack that may claim the copy; it is deleted with it.
+  string stack = 6;
+  google.protobuf.Timestamp expires_at = 7;
+  // The account that set the current expiry, and when.
+  string leased_by = 8;
+  google.protobuf.Timestamp leased_at = 9;
+  // The copy's volume status (requested while restoring, then available or
+  // attached) and its restore's ledger status.
+  string status = 10;
+  string restore_status = 11;
+  string machine_id = 12;
+}
+
+// One audited act: restore, renew or discard by an account, or expire by
+// grund (empty actor).
+message ScratchCopyAudit {
+  string actor = 1;
+  string action = 2;
+  string volume = 3;
+  string source = 4;
+  string snapshot_id = 5;
+  string stack = 6;
+  google.protobuf.Timestamp expires_at = 7;
+  google.protobuf.Timestamp occurred_at = 8;
+}
+
+message RestoreScratchCopyRequest {
+  string organisation = 1;
+  // The source volume's name.
+  string volume = 2;
+  // The recovery point; the newest verified one when empty.
+  string snapshot_id = 3;
+  // A new stack name; only it may claim the copy.
+  string stack = 4;
+  // The copy's name; <volume>-copy-<6 hex> when empty.
+  string name = 5;
+  // 60 to 604800 seconds; 86400 (a day) when zero.
+  uint32 ttl_seconds = 6;
+  string idempotency_key = 7;
+}
+message RestoreScratchCopyResponse { ScratchCopy copy = 1; }
+
+message ListScratchCopiesRequest { string organisation = 1; }
+// The live copies, soonest expiry first, and the newest audit entries.
+message ListScratchCopiesResponse {
+  repeated ScratchCopy copies = 1;
+  repeated ScratchCopyAudit audit = 2;
+}
+
+message RenewScratchCopyRequest {
+  string organisation = 1;
+  string volume = 2;
+  uint32 ttl_seconds = 3;
+}
+message RenewScratchCopyResponse { ScratchCopy copy = 1; }
+
+message DiscardScratchCopyRequest {
+  string organisation = 1;
+  string volume = 2;
+}
+message DiscardScratchCopyResponse { ScratchCopy copy = 1; }

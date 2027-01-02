@@ -23,4 +23,5 @@ pub const FILES: &[&str] = &[
     "grund/run/v1/run.proto",
     "grund/token/v1/token.proto",
     "grund/volume/v1/volume.proto",
+    "grund/volume/v1/scratch.proto",
 ];
