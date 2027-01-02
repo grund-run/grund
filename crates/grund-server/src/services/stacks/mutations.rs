@@ -1,81 +1,6 @@
 use super::*;
 
-struct Fingerprint(hmac::Context);
-impl std::io::Write for Fingerprint {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.update(bytes);
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
 impl Stacks {
-    fn fingerprint(&self, value: &impl Serialize) -> Result<Vec<u8>, Error> {
-        let mut writer = Fingerprint(hmac::Context::with_key(&hmac::Key::new(
-            hmac::HMAC_SHA256,
-            &self.state.secret.derive("stack-requests"),
-        )));
-        serde_json::to_writer(&mut writer, value).map_err(anyhow::Error::from)?;
-        Ok(writer.0.sign().as_ref().to_vec())
-    }
-
-    fn operation_digest(
-        &self,
-        request: (&str, Kind, Option<&str>, Option<u32>, Option<i64>),
-        delete_volumes: bool,
-    ) -> Result<Vec<u8>, Error> {
-        if !delete_volumes {
-            return self.fingerprint(&request);
-        }
-        let (name, kind, selected, target, expected) = request;
-        self.fingerprint(&(name, kind, selected, target, expected, true))
-    }
-
-    async fn replay(
-        &self,
-        connection: &mut PgConnection,
-        org: Uuid,
-        method: &str,
-        request_key: &str,
-        fingerprint: &[u8],
-    ) -> Result<Option<StackView>, Error> {
-        if !(1..=128).contains(&request_key.len())
-            || !request_key
-                .bytes()
-                .all(|b| b.is_ascii_graphic() || b == b' ')
-        {
-            return Err(invalid(
-                "idempotency_key",
-                "use 1 to 128 printable ASCII characters",
-            ));
-        }
-        let receipt:Option<(Vec<u8>,Json<StackView>)>=sqlx::query_as("SELECT fingerprint,response FROM grund_stack_requests WHERE organisation_id=$1 AND method=$2 AND request_key=$3 AND expires_at>clock_timestamp()")
-            .bind(org).bind(method).bind(request_key).fetch_optional(connection).await?;
-        match receipt {
-            Some((digest, response)) if digest == fingerprint => Ok(Some(response.0)),
-            Some(_) => Err(Error::IdempotencyConflict),
-            None => Ok(None),
-        }
-    }
-
-    async fn receipt(
-        &self,
-        work: &mut Work<'_>,
-        org: Uuid,
-        method: &str,
-        request_key: &str,
-        fingerprint: &[u8],
-        response: &StackView,
-    ) -> Result<(), Error> {
-        sqlx::query("DELETE FROM grund_stack_requests WHERE organisation_id=$1 AND method=$2 AND request_key=$3 AND expires_at<=clock_timestamp()")
-            .bind(org).bind(method).bind(request_key).execute(&mut **work.sql()).await?;
-        sqlx::query("INSERT INTO grund_stack_requests(organisation_id,method,request_key,fingerprint,response) VALUES($1,$2,$3,$4,$5)")
-            .bind(org).bind(method).bind(request_key).bind(fingerprint).bind(Json(response)).execute(&mut **work.sql()).await?;
-        Ok(())
-    }
-
     async fn pending(&self, work: &mut Work<'_>, org: Uuid, id: Uuid) -> Result<StackView, Error> {
         let row = store::get(&mut **work.sql(), org, id)
             .await?
@@ -115,13 +40,7 @@ impl Stacks {
         mut confirmed_removals: Vec<String>,
         allowed_apps: Option<&[String]>,
     ) -> Result<StackView, Error> {
-        if let Some(apps) = allowed_apps {
-            let name = stack::parse(yaml)?.name;
-            let row = store::by_name(&self.state.pool, org, &name)
-                .await?
-                .ok_or(Error::NotFound)?;
-            self.require_scope(org, row.stack_id, apps).await?;
-        }
+        self.require_file_scope(org, yaml, allowed_apps).await?;
         confirmed_removals.sort_unstable();
         let digest = self.fingerprint(&(
             yaml,
@@ -131,15 +50,8 @@ impl Stacks {
             &secrets,
             &confirmed_removals,
         ))?;
-        {
-            let mut connection = self.state.pool.acquire().await?;
-            if let Some(response) = self
-                .replay(&mut connection, org, "deploy", request_key, &digest)
-                .await?
-            {
-                drop(connection);
-                return self.public_receipt(org, response).await;
-            }
+        if let Some(view) = self.replay_deploy(org, request_key, &digest).await? {
+            return Ok(view);
         }
         let (definition, mut revision, mut changed, before) = self
             .prepare(org, yaml, selected, refresh, allowed_apps)
@@ -364,20 +276,7 @@ impl Stacks {
                 ));
             }
         }
-        if revision.services.values().any(|service| {
-            service
-                .release
-                .spec
-                .volumes
-                .iter()
-                .any(|volume| volume.size_gib.is_some())
-        }) && self.state.volume_backend().is_none()
-        {
-            return Err(invalid(
-                "stack.services",
-                "hosted block volumes require an installed storage backend",
-            ));
-        }
+        self.require_volume_backend(&revision)?;
         if let Some(error) = self
             .choose_machine(
                 work.sql(),

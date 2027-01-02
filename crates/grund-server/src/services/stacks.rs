@@ -7,10 +7,14 @@ mod identity;
 use identity::StackMachines;
 mod mutations;
 pub mod orphans;
+mod receipts;
 mod retention;
+mod scope;
 pub mod secret_confirmation;
 mod secret_inputs;
 pub mod secret_resolution;
+pub mod views;
+pub use views::{ServiceView, StackView, VolumeIntent, VolumeView};
 mod worker;
 pub use worker::Worker;
 
@@ -50,51 +54,6 @@ use crate::{
     state::State,
 };
 
-/// A stable service response never includes a resolved credential.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ServiceView {
-    pub name: String,
-    pub app_id: Uuid,
-    pub app_name: String,
-    pub image: String,
-    pub status: String,
-    pub ready: u32,
-    pub copies: u32,
-    /// The desired child execution release, not proof of a running copy.
-    pub release: u32,
-    /// Fresh observations include old copies still running during replacement.
-    #[serde(default)]
-    pub observed_running_releases: Vec<u32>,
-    pub exclusive: bool,
-    pub template: Option<String>,
-    #[serde(default)]
-    pub volume_intents: Vec<VolumeIntent>,
-}
-
-/// Storage intent contains no fabricated volume identity or observation.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct VolumeIntent {
-    pub name: String,
-    pub path: String,
-    pub kind: String,
-    pub size_gib: Option<u64>,
-    pub backup_requested: bool,
-    pub backup_policy: String,
-}
-
-/// Organisation-scoped owned data, including volumes of removed services.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct VolumeView {
-    pub service: String,
-    pub app_id: Uuid,
-    pub app_name: String,
-    pub volume_id: Uuid,
-    pub storage: VolumeIntent,
-    pub status: String,
-    pub retained: bool,
-    pub purge_after: Option<DateTime<Utc>>,
-}
-
 #[derive(sqlx::FromRow)]
 struct OwnedVolume {
     service: String,
@@ -108,24 +67,6 @@ struct OwnedVolume {
     status: String,
     purge_after: Option<DateTime<Utc>>,
     claim_state: String,
-}
-
-/// The actual stack operation and service states, not a predicted success.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct StackView {
-    pub id: Uuid,
-    pub name: String,
-    pub status: String,
-    pub version: i64,
-    pub revision: u32,
-    pub machine_id: Option<Uuid>,
-    pub address: Option<String>,
-    pub services: Vec<ServiceView>,
-    pub operation: Option<String>,
-    pub failure: Option<String>,
-    pub yaml: String,
-    #[serde(default)]
-    pub volumes: Vec<VolumeView>,
 }
 
 /// Effect-free resolved admission plan; capacity remains subject to commit-time checks.
@@ -887,13 +828,6 @@ impl Stacks {
             result.push(self.view(row, allowed_apps, &machines).await?);
         }
         Ok(result)
-    }
-
-    async fn require_scope(&self, org: Uuid, stack: Uuid, apps: &[String]) -> Result<(), Error> {
-        if !store::allowed(&self.state.pool, org, stack, apps).await? {
-            return Err(Error::NotFound);
-        }
-        Ok(())
     }
 
     async fn view(

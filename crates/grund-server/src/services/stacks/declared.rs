@@ -49,3 +49,19 @@ pub(super) fn volume_refusal(service: &str, error: VolumesError) -> Error {
         other => Error::Internal(other.into()),
     }
 }
+
+impl Stacks {
+    pub(super) fn require_volume_backend(&self, revision: &Revision) -> Result<(), Error> {
+        let sized = |service: &Service| {
+            let mut volumes = service.release.spec.volumes.iter();
+            volumes.any(|volume| volume.size_gib.is_some())
+        };
+        if revision.services.values().any(sized) && self.state.volume_backend().is_none() {
+            return Err(invalid(
+                "stack.services",
+                "hosted block volumes require an installed storage backend",
+            ));
+        }
+        Ok(())
+    }
+}

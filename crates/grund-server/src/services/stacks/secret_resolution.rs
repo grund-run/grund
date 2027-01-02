@@ -33,25 +33,8 @@ impl Resolver<'_> {
         inputs: &[InputSecret],
         changed: &mut Vec<String>,
     ) -> Result<(), Error> {
-        let other = self.selected.is_some_and(|s| s != self.service);
-        if other || service.template.is_some() {
-            return Ok(());
-        }
-        let bindings: Vec<String> = service
-            .release
-            .spec
-            .secrets
-            .iter()
-            .map(|binding| binding.secret.clone())
-            .filter(|secret| !secret.starts_with("stack-ref-"))
-            .filter(|secret| {
-                !inputs
-                    .iter()
-                    .any(|i| i.service == self.service && i.name == *secret)
-            })
-            .collect();
         let mut moved = false;
-        for secret in bindings {
+        for secret in self.bindings(service, inputs) {
             moved |= self.pin(connection, service, &secret).await?;
         }
         if moved && !changed.iter().any(|c| c == self.service) {
@@ -60,33 +43,61 @@ impl Resolver<'_> {
         Ok(())
     }
 
+    pub(super) fn bindings(&self, service: &Service, inputs: &[InputSecret]) -> Vec<String> {
+        let other = self.selected.is_some_and(|s| s != self.service);
+        if other || service.template.is_some() {
+            return Vec::new();
+        }
+        let supplied = |secret: &String| {
+            inputs
+                .iter()
+                .any(|i| i.service == self.service && i.name == *secret)
+        };
+        let bindings = service.release.spec.secrets.iter();
+        bindings
+            .map(|binding| binding.secret.clone())
+            .filter(|secret| !secret.starts_with("stack-ref-") && !supplied(secret))
+            .collect()
+    }
+
     async fn pin(
         &self,
         connection: &mut PgConnection,
         service: &mut Service,
         secret: &str,
     ) -> Result<bool, Error> {
-        let pins = &service.release.secret_versions;
-        let existing = pins.iter().position(|pin| pin.name == secret);
-        if existing.is_some_and(|at| pins[at].source.is_app())
-            || existing.is_none() && own_secret(connection, service.app_id, secret).await?
-        {
+        let Some(pin) = self.desired(connection, service, secret).await? else {
             return Ok(false);
-        }
-        let Some(pin) = secret_sources::fallback(&mut *connection, self.org, secret).await? else {
-            return match existing {
-                Some(_) => Ok(false),
-                None => Err(self.missing(connection, secret).await?),
-            };
         };
         let pins = &mut service.release.secret_versions;
-        match existing {
-            Some(at) if pins[at] == pin => return Ok(false),
+        match pins.iter().position(|existing| existing.name == secret) {
             Some(at) => pins[at] = pin.clone(),
             None => pins.push(pin.clone()),
         }
         self.audit(connection, &pin).await?;
         Ok(true)
+    }
+
+    pub(super) async fn desired(
+        &self,
+        connection: &mut PgConnection,
+        service: &Service,
+        secret: &str,
+    ) -> Result<Option<SecretVersion>, Error> {
+        let pins = &service.release.secret_versions;
+        let existing = pins.iter().find(|pin| pin.name == secret);
+        if existing.is_some_and(|pin| pin.source.is_app())
+            || existing.is_none() && own_secret(connection, service.app_id, secret).await?
+        {
+            return Ok(None);
+        }
+        let Some(pin) = secret_sources::fallback(&mut *connection, self.org, secret).await? else {
+            return match existing {
+                Some(_) => Ok(None),
+                None => Err(self.missing(connection, secret).await?),
+            };
+        };
+        Ok((existing != Some(&pin)).then_some(pin))
     }
 
     async fn missing(&self, connection: &mut PgConnection, secret: &str) -> Result<Error, Error> {
@@ -131,3 +142,6 @@ async fn own_secret(
     .fetch_one(connection)
     .await?)
 }
+
+#[cfg(test)]
+mod tests;
