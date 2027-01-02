@@ -299,6 +299,7 @@ const CLICKHOUSE_ADMIN: Template = Template {
     ..CATALOGUE[7]
 };
 
+pub mod copy;
 pub mod logical;
 
 /// Resolves explicit catalogue options without changing omitted defaults.

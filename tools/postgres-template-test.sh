@@ -77,4 +77,19 @@ expect "SHOW wal_level" replica
 ! grep -q WARNING "$work/log" || fail "warned without slots"
 stop
 echo "ok   off after dropping the slot: wal_level=replica"
+
+# A service on a scratch copy: its serve step starts with the password step,
+# and its secret differs from the one the cluster was made with.
+GRUND_POSTGRES_SERVE=$(cat "$app/postgres-password.sh" "$app/postgres-serve.sh")
+export POSTGRES_PASSWORD=copied-secret PGPASSWORD=copied-secret
+start off
+grep -q "set the grund role's password to this service's secret" "$work/log" ||
+    fail "a copy made with another password kept it"
+expect "SELECT count(*) FROM orders" 1
+stop
+start off
+! grep -q "role's password" "$work/log" || fail "reset the password again on a restart"
+PGPASSWORD=template-test q "SELECT 1" >/dev/null 2>&1 && fail "the old password still signs in"
+stop
+echo "ok   a copy made with another password: reset once to the service's secret"
 rm -rf "$work"
