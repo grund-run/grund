@@ -67,4 +67,6 @@ mod volume_create;
 mod volume_migration;
 mod volume_pages;
 mod volume_resources;
+mod volume_scratch;
+mod volume_scratch_restore;
 mod volumes;
