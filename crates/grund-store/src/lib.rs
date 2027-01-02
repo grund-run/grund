@@ -9,6 +9,12 @@ pub mod accounts;
 pub mod agent_updates;
 pub mod agents;
 pub mod api_tokens;
+#[cfg(test)]
+mod app_history_bench_tests;
+#[cfg(test)]
+mod app_history_fixture;
+#[cfg(test)]
+mod app_history_tests;
 pub mod app_telemetry;
 pub mod app_telemetry_gaps;
 pub mod apps;

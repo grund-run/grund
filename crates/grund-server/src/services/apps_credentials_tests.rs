@@ -18,7 +18,10 @@ struct TestConfig {
     config: crate::config::ServeConfig,
 }
 
-async fn state(pool: sqlx::PgPool, registry: &registry::FakeRegistry) -> anyhow::Result<State> {
+pub(crate) async fn state(
+    pool: sqlx::PgPool,
+    registry: &registry::FakeRegistry,
+) -> anyhow::Result<State> {
     grund_store::migrate(&pool).await?;
     let mut config =
         TestConfig::try_parse_from(["test", "--database-url", "postgres://unused/test"])?.config;
@@ -59,7 +62,12 @@ async fn state(pool: sqlx::PgPool, registry: &registry::FakeRegistry) -> anyhow:
     })
 }
 
-async fn membership(state: &State, org: Uuid, actor: Uuid, role: &str) -> anyhow::Result<()> {
+pub(crate) async fn membership(
+    state: &State,
+    org: Uuid,
+    actor: Uuid,
+    role: &str,
+) -> anyhow::Result<()> {
     sqlx::query(
         "INSERT INTO grund_memberships \
          (organisation_id,account_id,role,stream_version,joined_at) \
@@ -73,7 +81,7 @@ async fn membership(state: &State, org: Uuid, actor: Uuid, role: &str) -> anyhow
     Ok(())
 }
 
-async fn launch(
+pub(crate) async fn launch(
     state: &State,
     registry: &registry::FakeRegistry,
     actor: Uuid,
