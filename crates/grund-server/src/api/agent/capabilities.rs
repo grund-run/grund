@@ -14,6 +14,7 @@ pub(super) fn record(capabilities: Option<&CapabilitiesView<'_>>) -> serde_json:
         "volumes": c.volumes,
         "stack_services": c.stack_services,
         "runs_v1": c.runs_v1,
+        "volume_copies": c.volume_copies,
         "arch": c.arch.chars().take(16).collect::<String>(),
         "memory_mib": c.memory_mib,
         "cpu_millis": c.cpu_millis,

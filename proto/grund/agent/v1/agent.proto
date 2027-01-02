@@ -261,6 +261,11 @@ message Capabilities {
   uint32 vm_replacement_version = 18;
   // Supports isolated single-attempt tasks and agent-owned absolute deadlines.
   bool runs_v1 = 19;
+  // Keeps a restored directory's custody when a mount moves its consumer and
+  // accepts its erasure for either, so it can hold scratch copies (grund-docs
+  // design/volume-scratch-copies.md §2). Absent on older agents: grund
+  // refuses a scratch restore onto them.
+  bool volume_copies = 20;
 }
 
 // Active kernel configuration and owned-process attachment, not a benchmark.

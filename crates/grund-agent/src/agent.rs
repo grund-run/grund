@@ -1193,6 +1193,7 @@ async fn round<R: VmRuntime, C: ContainerRuntime>(
                     apps: apps.apps && policy.apps,
                     volumes: apps.apps && policy.apps,
                     stack_services: apps.apps && policy.apps,
+                    volume_copies: apps.apps && policy.apps,
                     runs_v1: context.runs_enabled
                         && apps.apps
                         && policy.apps
