@@ -4,8 +4,8 @@ use anyhow::{Context, ensure};
 use serde_json::{Value, json};
 
 use crate::accepttest::{
-    declarative_files::deleted, release_tokens::Forest, volume_claims::ship_as,
-    volume_resources::volumes, volume_scratch::SCRATCH,
+    declarative_files::deleted, fixtures::s3_endpoint, release_tokens::Forest,
+    volume_claims::ship_as, volume_resources::volumes, volume_scratch::SCRATCH,
 };
 
 const VOLUMES: &str = "/grund.volume.v1.VolumeService";
@@ -41,8 +41,7 @@ async fn scratch(f: &Forest, method: &str, body: Value) -> anyhow::Result<Value>
 }
 
 async fn point(f: &Forest, source: &Value) -> anyhow::Result<Value> {
-    let endpoint = std::env::var("GRUND_ACCEPT_S3_ENDPOINT")
-        .unwrap_or_else(|_| "http://127.0.0.1:59010".into());
+    let endpoint = s3_endpoint().await?;
     let body = json!({"organisation": f.org, "app": source["app"], "volumeId": source["volumeId"],
         "expectedVersion": "0", "idempotencyKey": "scratch-destination", "endpoint": endpoint,
         "bucket": "grund-backup-test", "accessKeyId": "grund-local",

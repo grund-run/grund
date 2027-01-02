@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use crate::accepttest::{
     apps::{a_machine, a_running_agent, app, call, live, quick, spec, until},
-    fixtures::{FakeRegistry, testcase_configured, testcase_with_mail},
+    fixtures::{FakeRegistry, s3_endpoint, testcase_configured, testcase_with_mail},
 };
 
 const VOLUMES: &str = "/grund.volume.v1.VolumeService";
@@ -552,24 +552,7 @@ async fn a_verified_s3_point_restores_its_bytes_to_a_different_own_machine() -> 
         std::path::Path::new(&restic).is_absolute(),
         "restic test executable must have an absolute path"
     );
-    let endpoint = if let Ok(upstream) = std::env::var("GRUND_ACCEPT_S3_UPSTREAM") {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-        let endpoint = format!("http://{}", listener.local_addr()?);
-        tokio::spawn(async move {
-            while let Ok((mut client, _)) = listener.accept().await {
-                let upstream = upstream.clone();
-                tokio::spawn(async move {
-                    if let Ok(mut server) = tokio::net::TcpStream::connect(upstream).await {
-                        let _ = tokio::io::copy_bidirectional(&mut client, &mut server).await;
-                    }
-                });
-            }
-        });
-        endpoint
-    } else {
-        std::env::var("GRUND_ACCEPT_S3_ENDPOINT")
-            .unwrap_or_else(|_| "http://127.0.0.1:59010".into())
-    };
+    let endpoint = s3_endpoint().await?;
     let registry = FakeRegistry::start().await?;
     let Some((given, when, then)) =
         testcase_configured(&[("GRUND_INSECURE_REGISTRIES", &registry.host)]).await?
