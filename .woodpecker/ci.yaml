@@ -178,6 +178,10 @@ steps:
       # each restores and saves its own snapshot.
       CARGO_TARGET_DIR: target/test
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      # Three rustc jobs on ratchet: four test builds of native Mire's graph
+      # (about 2 GiB each) filled the 8 GiB step and the kernel killed rustc
+      # (pipelines 525, 526).
+      RATCHET_JOBS: "3"
       # The store's #[sqlx::test]s create a database per test from this one.
       DATABASE_URL: postgres://grund:grund@postgres:5432/grund
       GRUND_ACCEPT_DATABASE_URL: postgres://grund:grund@postgres:5432/grund
@@ -208,7 +212,7 @@ steps:
       - echo '680838f19d67151adba227e1570cdd8af12c19cf1735783ed1ba928bc41f363d  .accept-restic.bz2' | sha256sum -c -
       - mkdir -p .accept && bzip2 -dc .accept-restic.bz2 > .accept/restic && chmod 755 .accept/restic && rm .accept-restic.bz2
       - export GRUND_ACCEPT_RESTIC_BIN="$$PWD/.accept/restic"
-      # At most 4 parallel rustc jobs on agent 1 (ratchet); see jobs.sh.
+      # At most RATCHET_JOBS parallel rustc jobs on agent 1 (ratchet); see jobs.sh.
       - . .woodpecker/jobs.sh
       # Build and save EE first, then default, so the foreground Cargo run
       # uses its already-built default graph. Proto codegen watches inputs,
