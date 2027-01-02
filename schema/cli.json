@@ -3531,6 +3531,10 @@
       "properties": {
         "stack": {
           "$ref": "#/$defs/grund.stack.v1.Stack"
+        },
+        "unchanged": {
+          "description": "The file resolved to the desired revision of a settled stack (ready at it, nothing in flight), so nothing was recorded: no revision, no operation. The stack is the current one; there is no rollout to wait for.",
+          "type": "boolean"
         }
       },
       "title": "grund.stack.v1.DeployStackResponse",

@@ -1,4 +1,4 @@
-use serde_json::json;
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{DeployArgs, file, finish, launch_secrets, rpc, version};
@@ -48,5 +48,32 @@ pub(super) async fn deploy(
     input["secrets"] = json!(secrets);
     input["confirmedRemovals"] = json!(args.confirmed_removals);
     let answer = api.call(&rpc("DeployStack"), input).await?;
-    finish(ctx, api, org, answer, &args.mutation, false).await
+    settle(ctx, api, org, answer, &args).await
 }
+
+async fn settle(
+    ctx: &Ctx,
+    api: &Api,
+    org: &str,
+    answer: Value,
+    args: &DeployArgs,
+) -> CliResult<Output> {
+    match unchanged(answer.clone()) {
+        Some(output) => Ok(output),
+        None => finish(ctx, api, org, answer, &args.mutation, false).await,
+    }
+}
+
+fn unchanged(answer: Value) -> Option<Output> {
+    if answer["unchanged"] != json!(true) {
+        return None;
+    }
+    let stack = &answer["stack"];
+    let name = stack["name"].as_str().unwrap_or_default();
+    let revision = stack["revision"].as_u64().unwrap_or_default();
+    let text = format!("stack {name}: no changes (revision {revision})\n");
+    Some(Output::with_text(answer, text))
+}
+
+#[cfg(test)]
+mod tests;
