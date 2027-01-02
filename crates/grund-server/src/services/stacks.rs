@@ -16,8 +16,8 @@ pub mod secret_resolution;
 mod unchanged;
 pub mod views;
 pub use views::{ServiceView, StackView, VolumeIntent, VolumeView};
-mod worker;
-pub use worker::Worker;
+mod coordinator;
+pub use coordinator::Worker;
 
 use std::collections::{BTreeMap, BTreeSet};
 
