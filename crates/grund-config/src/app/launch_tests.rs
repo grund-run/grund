@@ -10,7 +10,8 @@ fn app_names_come_in_file_order() {
 
 #[test]
 fn fields_from_a_newer_instance_are_left_to_it() {
-    let newer = "apps:\n  web:\n    image: nginx\n    a_later_field: {any: shape}\na_later_section: 1\n";
+    let newer =
+        "apps:\n  web:\n    image: nginx\n    a_later_field: {any: shape}\na_later_section: 1\n";
     assert!(parse_app(newer, "web").is_err());
     assert_eq!(read(newer).unwrap().apps, ["web"]);
 }
