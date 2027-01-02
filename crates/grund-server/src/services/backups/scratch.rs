@@ -21,6 +21,7 @@ mod cleanup;
 mod error;
 mod expiry;
 mod lease;
+mod machine;
 mod plan;
 
 pub use checks::{DEFAULT_TTL, MAX_TTL, MIN_TTL};

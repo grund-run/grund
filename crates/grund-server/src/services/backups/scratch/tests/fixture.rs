@@ -33,7 +33,9 @@ pub(super) async fn source(state: &State) -> anyhow::Result<Source> {
     )
     .bind(machine)
     .bind(at)
-    .bind(Json(serde_json::json!({"volumes": true})))
+    .bind(Json(
+        serde_json::json!({"volumes": true, "volume_copies": true}),
+    ))
     .execute(&state.pool)
     .await?;
     let mut work = Work::begin(&state.events, Uuid::now_v7(), "test").await?;

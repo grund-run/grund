@@ -10,6 +10,7 @@ use uuid::Uuid;
 use super::{
     ScratchRequest, checks,
     error::{ScratchError, missing, refused},
+    machine,
 };
 
 pub(super) struct Plan {
@@ -61,6 +62,8 @@ pub(super) async fn plan(
             "the source's machine cannot hold a copy now: it is offline, cordoned or has no volume support",
         ));
     }
+    let presence = machine::presence(work.sql(), machine).await?;
+    presence.check(source.row.measured_bytes)?;
     checks::names_free(work.sql(), org, (name, &r.stack)).await?;
     work.load_volume(id).await?;
     Ok(Plan {
