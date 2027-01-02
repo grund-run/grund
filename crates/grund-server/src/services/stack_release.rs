@@ -62,12 +62,12 @@ pub struct Release<'a> {
 }
 
 impl Release<'_> {
-    fn unchanged(&self, view: &StackView, yaml: &str) -> bool {
+    fn in_flight(&self, view: &StackView, yaml: &str) -> bool {
         view.yaml == yaml
             && self.service.is_none()
             && self.refresh.is_none()
             && self.secrets.is_empty()
-            && (view.status == "ready" || view.operation.is_some())
+            && view.operation.is_some()
     }
 
     async fn deploy(

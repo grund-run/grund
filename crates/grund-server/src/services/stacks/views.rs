@@ -65,4 +65,8 @@ pub struct StackView {
     pub yaml: String,
     #[serde(default)]
     pub volumes: Vec<VolumeView>,
+    /// The deploy matched the desired revision of a settled stack, so it
+    /// recorded nothing: no revision, no operation.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unchanged: bool,
 }

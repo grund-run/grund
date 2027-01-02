@@ -116,6 +116,7 @@ pub(super) async fn deploy(
         .await
         .map_err(refused)?;
     Response::ok(DeployStackResponse {
+        unchanged: view.unchanged,
         stack: MessageField::from(with_owner(&api.state, org, view).await?),
         ..Default::default()
     })

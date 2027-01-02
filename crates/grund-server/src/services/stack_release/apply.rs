@@ -47,7 +47,7 @@ pub(super) async fn update(
 ) -> Result<(StackView, bool), ReleaseError> {
     let adopted = owned(state, release, &current).await?.is_none();
     let plan = keep::plan(&current.yaml, release.yaml).map_err(Error::from)?;
-    if release.unchanged(&current, &plan.yaml) {
+    if release.in_flight(&current, &plan.yaml) {
         return Ok((current, adopted));
     }
     let removals = if release.confirmed_removals.is_empty() {
@@ -55,7 +55,10 @@ pub(super) async fn update(
     } else {
         release.confirmed_removals.clone()
     };
-    let expected = release.expected.unwrap_or(current.version);
+    let expected = match release.expected {
+        Some(version) if plan.yaml != current.yaml => version,
+        _ => current.version,
+    };
     let file = (plan.yaml.as_str(), removals);
     let view = release.deploy(state, key, Some(expected), file).await?;
     Ok((view, adopted))

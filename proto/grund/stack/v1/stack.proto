@@ -218,6 +218,10 @@ message DeployStackRequest {
 }
 message DeployStackResponse {
   Stack stack = 1;
+  // The file resolved to the desired revision of a settled stack (ready at it,
+  // nothing in flight), so nothing was recorded: no revision, no operation.
+  // The stack is the current one; there is no rollout to wait for.
+  bool unchanged = 2;
 }
 message GetStackRequest {
   string organisation = 1;

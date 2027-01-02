@@ -92,4 +92,21 @@ impl Stacks {
             None => Ok(None),
         }
     }
+
+    pub(super) async fn settle_receipt(
+        &self,
+        org: Uuid,
+        request_key: &str,
+        fingerprint: &[u8],
+        response: &StackView,
+    ) -> Result<StackView, Error> {
+        let mut connection = self.state.pool.acquire().await?;
+        sqlx::query("DELETE FROM grund_stack_requests WHERE organisation_id=$1 AND method='deploy' AND request_key=$2 AND expires_at<=clock_timestamp()")
+            .bind(org).bind(request_key).execute(&mut *connection).await?;
+        sqlx::query("INSERT INTO grund_stack_requests(organisation_id,method,request_key,fingerprint,response) VALUES($1,'deploy',$2,$3,$4) ON CONFLICT DO NOTHING")
+            .bind(org).bind(request_key).bind(fingerprint).bind(Json(response)).execute(&mut *connection).await?;
+        self.replay(&mut connection, org, "deploy", request_key, fingerprint)
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("the stored deploy receipt expired at once").into())
+    }
 }

@@ -58,6 +58,7 @@ mod stack_hosts;
 mod stack_lifecycle;
 mod stack_pages;
 mod stack_templates;
+mod stack_unchanged;
 mod stacks;
 mod tokens;
 mod traffic;

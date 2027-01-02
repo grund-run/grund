@@ -13,6 +13,7 @@ mod scope;
 pub mod secret_confirmation;
 mod secret_inputs;
 pub mod secret_resolution;
+mod unchanged;
 pub mod views;
 pub use views::{ServiceView, StackView, VolumeIntent, VolumeView};
 mod worker;
@@ -873,6 +874,7 @@ impl Stacks {
             failure: state.failure.clone(),
             yaml: revision.yaml.clone(),
             volumes,
+            unchanged: false,
         })
     }
 

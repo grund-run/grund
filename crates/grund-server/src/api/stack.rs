@@ -351,6 +351,7 @@ impl StackService for StackApi {
             .await
             .map_err(failed)?;
         Response::ok(DeployStackResponse {
+            unchanged: view.unchanged,
             stack: MessageField::from(stack(view)),
             ..Default::default()
         })

@@ -23,6 +23,7 @@ impl Stacks {
             operation: state.operation.as_ref().map(|o| o.id.to_string()),
             failure: state.failure.clone(),
             yaml: revision.yaml.clone(),
+            unchanged: false,
         })
     }
 
@@ -56,6 +57,21 @@ impl Stacks {
         let (definition, mut revision, mut changed, before) = self
             .prepare(org, yaml, selected, refresh, allowed_apps)
             .await?;
+        let proposal = unchanged::Proposal {
+            definition: &definition,
+            revision: &revision,
+            changed: &changed,
+            before: before.as_ref(),
+            expected,
+            directed: unchanged::directed(selected, refresh, &secrets, &confirmed_removals),
+        };
+        let receipt = (request_key, digest.as_slice());
+        if let Some(view) = self
+            .unchanged(org, &proposal, receipt, allowed_apps)
+            .await?
+        {
+            return Ok(view);
+        }
         let id = before.as_ref().map_or_else(Uuid::now_v7, |r| r.stack_id);
         let mut work = Work::begin(&self.state.events, Uuid::now_v7(), &actor.to_string()).await?;
         self.lock(&mut work, org).await?;
