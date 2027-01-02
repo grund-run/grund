@@ -480,7 +480,7 @@ mod tests {
     #[test]
     fn every_message_the_cli_prints_is_in_the_compiled_descriptors() {
         let registry = Registry::compiled();
-        for leaf in crate::meta::LEAVES {
+        for leaf in crate::meta::all() {
             if !leaf.output.is_empty() {
                 assert!(
                     registry.has_message(leaf.output),

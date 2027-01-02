@@ -1240,14 +1240,21 @@ pub const NOT_IN_CLI: &[(&str, &str)] = &[
     ("grund.machine.v1.MachineService/ListVms", "as RunVm"),
 ];
 
+mod scratch;
+
+/// Every client command's entry.
+pub fn all() -> impl Iterator<Item = &'static Leaf> {
+    LEAVES.iter().chain(scratch::LEAVES)
+}
+
 /// The entry for a path.
 pub fn leaf(path: &str) -> Option<&'static Leaf> {
-    LEAVES.iter().find(|l| l.path == path)
+    all().find(|l| l.path == path)
 }
 
 /// Whether some client command calls `rpc`.
 pub fn uses(rpc: &str) -> bool {
-    LEAVES.iter().any(|l| l.rpcs.contains(&rpc))
+    all().any(|l| l.rpcs.contains(&rpc))
 }
 
 #[cfg(test)]
@@ -1269,12 +1276,12 @@ mod tests {
             .collect();
         for path in &paths {
             assert_eq!(
-                LEAVES.iter().filter(|l| l.path == path).count(),
+                all().filter(|l| l.path == path).count(),
                 1,
                 "grund {path} needs exactly one entry in meta::LEAVES"
             );
         }
-        for leaf in LEAVES {
+        for leaf in all() {
             assert!(
                 paths.iter().any(|p| p == leaf.path),
                 "meta::LEAVES has {} which is no command",

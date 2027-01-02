@@ -21,6 +21,7 @@ mod attachment;
 mod backups;
 mod by_name;
 mod create;
+mod scratch;
 
 pub use backups::BackupsAction;
 
@@ -74,6 +75,11 @@ pub enum VolumesAction {
     Attach(attachment::AttachArgs),
     #[command(about = "Detach an organisation volume from its stack service, or an app volume")]
     Detach(attachment::DetachArgs),
+    #[command(
+        subcommand,
+        about = "Scratch copies: a backup restored for a new scratch stack, removed when it expires"
+    )]
+    Scratch(scratch::ScratchAction),
     #[command(about = "S3 destination and verified recovery points for one app volume")]
     Backups {
         app: String,
@@ -248,6 +254,7 @@ pub async fn run(ctx: &Ctx, action: VolumesAction) -> CliResult<Output> {
         VolumesAction::Create(args) => create::run(&api, &org, args).await,
         VolumesAction::Attach(args) => attachment::attach(&api, &org, args).await,
         VolumesAction::Detach(args) => attachment::detach(&api, &org, args).await,
+        VolumesAction::Scratch(action) => scratch::run(ctx, &api, &org, action).await,
         VolumesAction::Backups {
             app,
             volume,
