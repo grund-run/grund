@@ -5,10 +5,12 @@ use uuid::Uuid;
 
 pub mod claim;
 mod fold;
+pub mod lease;
 pub mod naming;
 mod request;
 pub mod resource;
 
+pub use lease::Lease;
 pub use naming::{default_name, valid_name};
 pub use resource::{Claim, Lifecycle, Reclaim, Unclaim};
 
@@ -136,6 +138,10 @@ pub enum VolumeEvent {
     Freed {
         freed_at: DateTime<Utc>,
     },
+    Leased {
+        lease: Lease,
+        leased_at: DateTime<Utc>,
+    },
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -180,6 +186,8 @@ pub struct Volume {
     pub service: Option<String>,
     #[serde(default)]
     pub last_claim: Option<Claim>,
+    #[serde(default)]
+    pub lease: Option<Lease>,
 }
 
 impl mire::Aggregate for Volume {
@@ -274,6 +282,7 @@ impl mire::Aggregate for Volume {
             | VolumeEvent::Claimed { .. }
             | VolumeEvent::Unclaimed { .. }
             | VolumeEvent::Freed { .. } => self.apply_claim(event),
+            VolumeEvent::Leased { lease, .. } => self.lease = Some(lease.clone()),
         }
     }
 }
@@ -390,6 +399,10 @@ pub enum VolumeCommand {
     Free {
         at: DateTime<Utc>,
     },
+    Lease {
+        lease: Lease,
+        at: DateTime<Utc>,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -426,6 +439,10 @@ pub enum VolumeError {
     Renamed,
     #[error("volume is claimed by another service; remove it there first")]
     Claimed,
+    #[error("a scratch copy keeps its source, point and stack; only its expiry changes")]
+    LeaseChanged,
+    #[error("a scratch copy's expiry cannot be in the past")]
+    LeaseExpired,
 }
 
 impl mire::Command for VolumeCommand {
@@ -458,6 +475,7 @@ impl mire::Command for VolumeCommand {
             C::Claim { claim, at } => claim::claim(state, claim, at)?,
             C::Unclaim { reason, at } => claim::unclaim(state, reason, at),
             C::Free { at } => claim::free(state, at)?,
+            C::Lease { lease, at } => lease::lease(state, lease, at)?,
             command @ C::Request { .. } => request::request(state, command)?,
             C::ReserveRestore { machine_id, at } => match (state.status, state.machine_id) {
                 _ if state.lost_host_id.is_some() => return Err(VolumeError::Lost),

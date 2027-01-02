@@ -63,7 +63,7 @@ impl Volume {
 
 type Decision = Result<Vec<VolumeEvent>, VolumeError>;
 
-fn ensure_usable(volume: &Volume) -> Result<(), VolumeError> {
+pub(super) fn ensure_usable(volume: &Volume) -> Result<(), VolumeError> {
     if volume.lost_host_id.is_some() {
         return Err(VolumeError::Lost);
     }

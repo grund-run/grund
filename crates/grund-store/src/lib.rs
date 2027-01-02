@@ -61,6 +61,7 @@ pub mod throttle;
 pub mod tokens;
 pub mod unconfirmed_cleanup;
 pub mod volume_claims;
+pub mod volume_copies;
 pub mod volume_resources;
 pub mod volumes;
 pub mod work;

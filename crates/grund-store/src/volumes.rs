@@ -306,6 +306,9 @@ pub async fn apply_volume(
         | VolumeEvent::Freed { .. } => {
             crate::volume_claims::apply(volume_id, version, event, conn).await?;
         }
+        VolumeEvent::Leased { lease, leased_at } => {
+            crate::volume_copies::apply(volume_id, version, (lease, *leased_at), conn).await?;
+        }
         VolumeEvent::LostVolumeAbandoned { abandoned_at } => {
             sqlx::query("UPDATE grund_volumes SET status='deleted', deleted_at=$2, stream_version=$3 WHERE volume_id=$1 AND lost_host_id IS NOT NULL AND stream_version<$3")
                 .bind(volume_id).bind(abandoned_at).bind(version).execute(&mut *conn).await?;
