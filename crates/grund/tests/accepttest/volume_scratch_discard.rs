@@ -37,15 +37,14 @@ async fn a_copy_discarded_before_any_mount_is_erased_from_its_machine() -> anyho
     let discard = json!({"organisation": f.org, "volume": "shop-db-copy"});
     scratch(&f, "DiscardScratchCopy", discard).await?;
     until(&f, "the copy's erasure", async || {
-        Ok((!directory.exists()).then_some(json!({})))
+        if directory.exists() {
+            return Ok(None);
+        }
+        let path = "/grund.volume.v1.VolumeService/GetVolume";
+        f.when.calling(path, &show.to_string()).await?;
+        let answer = f.then.status_in(&[200, 404])?.json()?;
+        Ok((answer["code"] == "not_found").then_some(answer))
     })
     .await?;
-    f.when
-        .calling(
-            "/grund.volume.v1.VolumeService/GetVolume",
-            &show.to_string(),
-        )
-        .await?;
-    f.then.status(404)?;
     Ok(())
 }
