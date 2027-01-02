@@ -1,5 +1,6 @@
 mod create;
 mod mount;
+mod scratch;
 
 use super::*;
 use grund_domain::volume::Unclaim;
@@ -85,6 +86,7 @@ impl Volumes {
             return Ok(None);
         };
         same_kind(&row, m.spec)?;
+        scratch::admits(work.sql(), (m.org, row.volume_id), m.consumer).await?;
         let claim = m.claim();
         work.volume(row.volume_id, VolumeCommand::Claim { claim, at })
             .await
