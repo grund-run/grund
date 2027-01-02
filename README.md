@@ -578,6 +578,10 @@ add` still enrolls your own machine and never rents one.
   stale single-app release. The API exposes the same through
   `AppService.PreviewDeploy`, `GetApp.version` and
   `DeployRequest.expected_version`.
+  The instance validates the app file when it previews or deploys it, so a
+  CLI older than its instance sends fields the instance added since; a
+  refusal names the field, as `apps.web.ports[0].port`, before anything is
+  created or scaled.
 - A context is an instance, its credential and an organisation, by name.
   `grund auth login URL [--context NAME]` makes one and makes it current;
   `grund context list|use|show|rename|remove` manages them, and `--context
