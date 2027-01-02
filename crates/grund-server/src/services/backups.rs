@@ -25,6 +25,7 @@ mod credentials;
 mod error;
 mod hosted_restore;
 mod placement;
+pub mod scratch;
 
 use credentials::{Binding, Credentials};
 pub use error::BackupError;
@@ -752,6 +753,7 @@ impl Backups {
         backup::schedule_probe(&self.state.pool).await?;
         backup::schedule_prune(&self.state.pool).await?;
         self.place_restores().await?;
+        self.expire_scratch_copies().await?;
         Ok(())
     }
 }
